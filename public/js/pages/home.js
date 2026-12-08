@@ -9,8 +9,8 @@ const HomePage = {
   flowRoot: null,
 
   // "Flujo del mes" hero (components/moneyFlow.js). Its nodes open the same movement detail as the metric cards.
-  renderFlow(summary, overview, owners) {
-    const model = MoneyFlow.model(summary, owners);
+  renderFlow(summary, overview, owners, transactions = [], categories = []) {
+    const model = MoneyFlow.model(this.flowSummary(summary, overview, transactions, categories), owners);
     const others = (overview?.currencies || []).filter(total => total.currency !== model.currency
       && (Math.abs(total.income || 0) + Math.abs(total.netExpenses || 0)) > 0.005).map(total => total.currency);
     const caption = others.length
@@ -24,6 +24,63 @@ const HomePage = {
     flow.__liveData = { model, options: { hidden: this.isHidden('home'), caption, onSelect: kind => this.showEconomicMovements(overview, kind) } };
     this.flowRoot = flow;
     return flow;
+  },
+
+  // A re-render morphs the new flow back into the old live node, so the stored reference can be detached.
+  liveFlow() {
+    return document.querySelector('[data-live-key="money-flow"]') || this.flowRoot;
+  },
+
+  // The summary totals only the app currency. When that currency has no movements this month but another one does
+  // (for example, app currency EUR with everything registered in ARS), the flow shows the busiest currency instead,
+  // with its categories rebuilt from the month's movements, so it is never empty while the cards show money.
+  flowSummary(summary, overview, transactions, categories) {
+    const active = summary?.activeCurrency || 'ARS';
+    if ((Number(summary?.ingresos) || 0) > 0 || (Number(summary?.gastosNetos) || 0) > 0) return summary;
+    const activity = total => Math.max(0, Number(total.income) || 0) + Math.max(0, Number(total.netExpenses) || 0);
+    const busiest = (overview?.currencies || []).filter(total => total.currency !== active && activity(total) > 0.005)
+      .sort((a, b) => activity(b) - activity(a))[0];
+    if (!busiest) return summary;
+    const byId = new Map((categories || []).map(category => [category.id, category]));
+    const topOf = id => {
+      let category = byId.get(id);
+      for (let guard = 0; category && category.parentId && byId.has(category.parentId) && guard < 10; guard += 1) category = byId.get(category.parentId);
+      return category || null;
+    };
+    const net = new Map();
+    let fijos = 0;
+    let variables = 0;
+    const entryFor = (map, category) => {
+      if (!map.has(category.id)) map.set(category.id, { id: category.id, nombre: category.nombre, color: category.color, parentId: category.parentId || null, neto: 0, children: new Map() });
+      return map.get(category.id);
+    };
+    (transactions || []).forEach(tx => {
+      // Same currency the overview totals use: the account one.
+      const currency = (this.accountCurrency && this.accountCurrency.get(tx.accountId)) || tx.currencyCode || tx.currency;
+      if (currency !== busiest.currency || tx.isTransfer || tx.status === 'pending' || tx.pendingConfirmation) return;
+      if (tx.tipo !== 'expense' && tx.tipo !== 'refund') return;
+      const amount = (tx.tipo === 'refund' ? -1 : 1) * Math.abs(Number(tx.monto) || 0);
+      if (tx.tipo === 'expense') {
+        if (tx.clasificacion === 'fijo') fijos += amount;
+        else variables += amount;
+      }
+      const top = tx.categoryId ? topOf(tx.categoryId) : null;
+      if (!top) return;
+      const parent = entryFor(net, top);
+      parent.neto += amount;
+      const own = byId.get(tx.categoryId);
+      if (own && own.id !== top.id) entryFor(parent.children, own).neto += amount;
+    });
+    const plain = entry => ({ ...entry, children: [...entry.children.values()].filter(child => child.neto > 0).map(plain) });
+    return {
+      ...summary,
+      activeCurrency: busiest.currency,
+      ingresos: Math.max(0, Number(busiest.income) || 0),
+      gastosNetos: Math.max(0, Number(busiest.netExpenses) || 0),
+      fijos,
+      variables,
+      porCategoria: [...net.values()].map(plain)
+    };
   },
 
   // Stable keys so a re-render (month, filters) morphs the totals instead of replacing them.
@@ -68,6 +125,7 @@ const HomePage = {
 
       if (token !== this.renderToken) return;
       localStorage.setItem('pate_app_currency', summary.activeCurrency || 'ARS');
+      this.accountCurrency = new Map((accounts || []).map(account => [account.id, account.currency]));
       const renderOptions = { desktop, accounts, owners, overview, installments };
       if (canMorph && typeof Motion !== 'undefined') {
         const scrollTop = content.scrollTop;
@@ -118,7 +176,7 @@ const HomePage = {
       Router.navigate(`/home?month=${newMonth}`);
     }, { allowFuture: true });
     transactionPane.appendChild(monthNav);
-    transactionPane.appendChild(this.renderFlow(summary, options.overview, options.owners || []));
+    transactionPane.appendChild(this.renderFlow(summary, options.overview, options.owners || [], transactions, categories));
 
     const incomeHidden = this.isHidden('home');
 
@@ -149,7 +207,7 @@ const HomePage = {
       const analytics = create('section', { className: 'home-analytics', 'aria-label': 'Analítica' });
       analytics.appendChild(create('h2', { className: 'page-title', textContent: 'Analítica' }));
       const analyticsContent = create('div', { className: 'home-analytics-content' });
-      SummaryPage.renderContent(analyticsContent, summary, [], null, {
+      SummaryPage.renderContent(analyticsContent, this.flowSummary(summary, options.overview, transactions, categories), [], null, {
         suppressStats: true,
         analyticsOnly: true,
         categoryDisclosure: true
@@ -355,7 +413,7 @@ const HomePage = {
       eyeButton.setAttribute('aria-pressed', String(shouldHide));
       this.renderDesktopStats(statsRow, descriptors, values, shouldHide, overview);
       this.renderFavoriteSlot();
-      if (this.flowRoot) MoneyFlow.setHidden(this.flowRoot, shouldHide);
+      if (this.liveFlow()) MoneyFlow.setHidden(this.liveFlow(), shouldHide);
     });
     controlActions.appendChild(eyeButton);
 
@@ -379,7 +437,7 @@ const HomePage = {
     controls.appendChild(controlActions);
     controls.appendChild(monthSelector);
     content.appendChild(controls);
-    content.appendChild(this.renderFlow(summary, overview, options.owners || []));
+    content.appendChild(this.renderFlow(summary, overview, options.owners || [], transactions, categories));
     content.appendChild(statsRow);
     content.appendChild(this.renderAccountCards(options.accounts || []));
 
@@ -397,7 +455,7 @@ const HomePage = {
     analyticsPanel.appendChild(create('h2', { className: 'page-title desktop-analytics-title', textContent: 'Analítica' }));
     const analyticsContent = create('div', { className: 'desktop-home-analytics-scroll' });
     this.desktopAnalyticsRoot = analyticsContent;
-    SummaryPage.renderContent(analyticsContent, summary, [], null, {
+    SummaryPage.renderContent(analyticsContent, this.flowSummary(summary, overview, transactions, categories), [], null, {
       suppressStats: true,
       analyticsOnly: true,
       categoryDisclosure: true
@@ -1003,7 +1061,7 @@ const HomePage = {
   applyStatsPrivacy(hidden) {
     this.storePrivacy('home', hidden);
     this.maskScope('home', hidden);
-    if (this.flowRoot) MoneyFlow.setHidden(this.flowRoot, hidden);
+    if (this.liveFlow()) MoneyFlow.setHidden(this.liveFlow(), hidden);
     $$('[data-private-aria-label]').forEach(element => {
       element.setAttribute('aria-label', hidden ? element.dataset.privateAriaLabel : element.dataset.publicAriaLabel);
     });

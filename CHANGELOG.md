@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.23.1] - 2026-12-08
+
+### Fixed
+- **Inicio — Flujo del mes y Analítica vacíos**: cuando la moneda de la aplicación no tenía movimientos en el mes pero otra moneda sí (por ejemplo, moneda EUR con todo registrado en pesos), el gráfico de flujo decía "Todavía no hay ingresos ni gastos" y los gráficos de gastos quedaban vacíos. Ahora muestran la moneda con movimientos del mes.
+- Las donas de Analítica muestran el total en la moneda real del gráfico (antes podían decir EUR con importes en pesos).
+- El ojo de Inicio vuelve a ocultar los importes del Flujo del mes después de cambiar de mes o guardar un movimiento.
+- Configuración → movimiento entre cuentas: las fuentes de ingreso de otra moneda o cuenta ya no aparecen en la lista, y el importe toma la moneda de la cuenta de origen al cambiarla.
+- En el celular, tocar un campo de fecha vuelve a abrir el calendario.
+
 ## [1.23.0] - 2026-12-08
 
 ### Added

@@ -707,7 +707,8 @@ const SettingsPage = {
         else option.hidden = false;
       });
       if (select.selectedOptions[0]?.hidden) select.value = '';
-      const money = select.parentNode.querySelector('[data-money-input]');
+      // The enhanced select wraps the native one in span.cs: look in the allocation row, not inside the wrapper.
+      const money = (select.closest('.cs') || select).parentNode.querySelector('[data-money-input]');
       if (money && account) MoneyInput.setCurrency(money, account.currency);
     });
     on(from, 'change', () => { this.updateTransferCurrencyLabels(from, to, sent, received, fee); updateAllocationOptions(); });

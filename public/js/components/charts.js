@@ -154,7 +154,8 @@ const Charts = {
 
   // ---------------- Donut ----------------
 
-  drawDonut(canvas, segments, size) {
+  // `currency` is optional: without it amounts use the app currency, as before.
+  drawDonut(canvas, segments, size, currency = null) {
     canvas = this.resolve(canvas);
     if (!canvas) return;
     const previous = canvas.__chart?.type === 'donut' ? canvas.__chart : null;
@@ -162,6 +163,7 @@ const Charts = {
     const state = {
       type: 'donut',
       size,
+      currency,
       to: segments.map(segment => ({ ...segment })),
       from: fromValues,
       progress: 1,
@@ -210,6 +212,10 @@ const Charts = {
     return { compact, size, cx: size / 2, cy: size / 2, radius, inner: radius - thickness, thickness };
   },
 
+  donutMoney(state, value) {
+    return state && state.currency ? formatearMoneda(value, state.currency) : formatearEuro(value);
+  },
+
   renderDonut(canvas, state) {
     if (!canvas.isConnected && !canvas.closest) return;
     const geometry = this.donutGeometry(canvas, state);
@@ -249,7 +255,7 @@ const Charts = {
     ctx.fillStyle = this.color('--text-primary', '#eceef4');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = formatearEuro(Math.round(shownTotal * 100) / 100);
+    const label = this.donutMoney(state, Math.round(shownTotal * 100) / 100);
     let fontSize = compact ? 9 : Math.min(19, Math.max(13, radius * 0.2));
     ctx.font = this.font(700, fontSize);
     while (!compact && ctx.measureText(label).width > (radius - thickness) * 1.75 && fontSize > 10) {
@@ -267,7 +273,7 @@ const Charts = {
   bindDonutTooltip(canvas, state) {
     const total = state.to.reduce((sum, segment) => sum + segment.value, 0);
     if (total <= 0 || !canvas.parentElement) return;
-    const text = segment => `${segment.label}: ${formatearEuro(segment.value)} (${((segment.value / total) * 100).toFixed(1)}%)`;
+    const text = segment => `${segment.label}: ${this.donutMoney(state, segment.value)} (${((segment.value / total) * 100).toFixed(1)}%)`;
     const points = state.to.map((segment, index) => ({ text: text(segment), x: canvas.clientWidth / 2 || state.size / 2, y: 18, index }));
     this.bindTooltip(canvas, (x, y) => {
       const { cx, cy, radius, inner } = this.donutGeometry(canvas, state);

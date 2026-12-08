@@ -203,6 +203,7 @@ const Controls = {
         return;
       }
       const option = entry.option;
+      if (option.hidden) return; // Hidden options are not offered, like in the native select.
       const raw = option.text;
       if (filter && !raw.toLowerCase().includes(filter)) return;
       const indexInSelect = [...select.options].indexOf(option);
@@ -338,8 +339,11 @@ const Controls = {
     new MutationObserver(syncVisibility).observe(input, { attributes: true, attributeFilter: ['style', 'hidden', 'disabled', 'readonly'] });
     syncVisibility();
     // The native picker would open on click in some browsers: our calendar replaces it.
+    // On touch screens tapping the field opens our calendar, as the native picker did.
     input.addEventListener('click', event => {
-      if (typeof input.showPicker === 'function') event.preventDefault();
+      if (typeof input.showPicker !== 'function') return;
+      event.preventDefault();
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && !input.disabled && !input.readOnly && this.open !== control) this.openDate(control);
     });
     input.addEventListener('keydown', event => {
       if (event.key === 'ArrowDown' && event.altKey) { event.preventDefault(); this.openDate(control); }
