@@ -125,7 +125,7 @@ const SummaryPage = {
         label: cat.nombre
       }));
       requestAnimationFrame(() => {
-        Charts.drawDonut(canvas, segments, 200);
+        Charts.drawDonut(canvas, segments, 200, summary.activeCurrency || null);
       });
     }
 
@@ -216,7 +216,7 @@ const SummaryPage = {
       if (summary.fijos > 0) fvSegments.push({ value: summary.fijos, color: '#FF6B6B', label: 'Fijo' });
       if (summary.variables > 0) fvSegments.push({ value: summary.variables, color: '#4ECDC4', label: 'Variable' });
       requestAnimationFrame(() => {
-        Charts.drawDonut(fvCanvas, fvSegments, 200);
+        Charts.drawDonut(fvCanvas, fvSegments, 200, summary.activeCurrency || null);
       });
     }
 
@@ -246,7 +246,7 @@ const SummaryPage = {
       requestAnimationFrame(() => Charts.drawDonut(canvas, [
         { value: item.A, color: '#4ECDC4', label: 'A' },
         { value: item.B, color: '#FF6B6B', label: 'B' }
-      ], 200));
+      ], 200, item.currency));
     });
     if (summary.normalizedIncome) {
       content.appendChild(create('p', { className: 'account-status-note', textContent: 'La clasificación A/B corresponde a los ingresos originales; las normalizaciones se muestran por moneda.' }));
