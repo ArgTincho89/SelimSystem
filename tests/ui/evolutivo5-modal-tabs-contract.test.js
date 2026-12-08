@@ -16,7 +16,7 @@ describe('Evolutivo 5 panel modal and tabs contract', () => {
     it('keeps the default modal exactly as before when no layout is given', () => {
       Modal.show('Titulo', 'texto');
       const [dialog] = dialogs();
-      expect(dialog.className).toBe('card fade-in');
+      expect(dialog.className).toBe('card modal-dialog');
       expect(dialog.style.maxWidth).toBe('658px');
       expect(dialog.style.overflowY).toBe('auto');
       expect(dialog.style.display).toBeUndefined();
@@ -29,7 +29,7 @@ describe('Evolutivo 5 panel modal and tabs contract', () => {
       const body = context.document.createElement('div');
       Modal.show('Titulo', body, { layout: 'panel', header, width: '1100px', widthScale: 1.3, fullscreenOnMobile: true });
       const [dialog] = dialogs();
-      expect(dialog.className).toBe('card fade-in modal-panel modal-fullscreen-mobile');
+      expect(dialog.className).toBe('card modal-dialog modal-panel modal-fullscreen-mobile');
       expect(dialog.style).toMatchObject({ maxWidth: '1430px', overflowY: 'hidden', display: 'flex', flexDirection: 'column' });
       const wrapper = dialog.children.find(child => child.className === 'modal-panel-header');
       const scroll = dialog.children.find(child => child.className === 'modal-panel-body');

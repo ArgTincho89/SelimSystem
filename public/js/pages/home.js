@@ -5,6 +5,35 @@ const HomePage = {
   favorite: null,
   desktopStatsRow: null,
   desktopAnalyticsRoot: null,
+  renderToken: 0,
+  flowRoot: null,
+
+  // "Flujo del mes" hero (components/moneyFlow.js). Its nodes open the same movement detail as the metric cards.
+  renderFlow(summary, overview, owners) {
+    const model = MoneyFlow.model(summary, owners);
+    const others = (overview?.currencies || []).filter(total => total.currency !== model.currency
+      && (Math.abs(total.income || 0) + Math.abs(total.netExpenses || 0)) > 0.005).map(total => total.currency);
+    const caption = others.length
+      ? `Importes en ${model.currency}. Lo registrado en ${others.join(' y ')} se ve en las tarjetas de abajo.`
+      : `Importes en ${model.currency}. Tocá un tramo para ver sus movimientos.`;
+    const flow = MoneyFlow.create(model, {
+      hidden: this.isHidden('home'),
+      caption,
+      onSelect: kind => this.showEconomicMovements(overview, kind)
+    });
+    flow.__liveData = { model, options: { hidden: this.isHidden('home'), caption, onSelect: kind => this.showEconomicMovements(overview, kind) } };
+    this.flowRoot = flow;
+    return flow;
+  },
+
+  // Stable keys so a re-render (month, filters) morphs the totals instead of replacing them.
+  keyStatValues(row) {
+    $$('.stat-card', row).forEach((card, cardIndex) => {
+      $$('.stat-currency-amount', card).forEach((amount, index) => {
+        amount.dataset.liveKey = `stat:${cardIndex}:${index}`;
+      });
+    });
+  },
 
   async render(params) {
     const content = $('#page-content');
@@ -14,14 +43,17 @@ const HomePage = {
     content.style.paddingBottom = '';
 
     this.currentMonth = params?.month || getCurrentMonth();
+    const token = ++this.renderToken;
 
-    if (params?.month) {
-      content.classList.remove('visible');
-      await new Promise(r => setTimeout(r, 120));
+    // Re-rendering Inicio (another month, filters, after saving): keep the current screen on display while the data
+    // loads, then swap in place and let live nodes (flow, charts, totals, bars) move from their old values.
+    const canMorph = Boolean(content.querySelector(':scope > [data-live-key="money-flow"], :scope > .home-hero-slot > [data-live-key="money-flow"]'));
+    if (canMorph) {
+      content.classList.add('is-refreshing');
+    } else {
+      content.classList.add('page-content-fade');
+      content.innerHTML = '<div class="loading">Cargando...</div>';
     }
-
-    content.classList.add('page-content-fade');
-    content.innerHTML = '<div class="loading">Cargando...</div>';
 
     try {
       const [summary, transactions, categories, accounts, owners, overview, installments] = await Promise.all([
@@ -34,14 +66,34 @@ const HomePage = {
         API.installments.occurrences(this.currentMonth).catch(() => [])
       ]);
 
+      if (token !== this.renderToken) return;
       localStorage.setItem('pate_app_currency', summary.activeCurrency || 'ARS');
-      this.renderContent(content, summary, transactions, categories, { desktop, accounts, owners, overview, installments });
+      const renderOptions = { desktop, accounts, owners, overview, installments };
+      if (canMorph && typeof Motion !== 'undefined') {
+        const scrollTop = content.scrollTop;
+        const windowY = window.scrollY;
+        const previous = document.createElement('div');
+        previous.append(...content.childNodes);
+        this.renderContent(content, summary, transactions, categories, renderOptions);
+        Motion.morph(previous, content);
+        [...content.children].forEach(node => Motion.revealed.add(node));
+        content.querySelectorAll('.transaction-item, .day-header').forEach(node => Motion.revealed.add(node));
+        content.scrollTop = scrollTop;
+        if (window.scrollY !== windowY) window.scrollTo(0, windowY);
+        content.classList.remove('is-refreshing');
+        content.classList.add('visible');
+        return;
+      }
+      content.classList.remove('is-refreshing');
+      this.renderContent(content, summary, transactions, categories, renderOptions);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           content.classList.add('visible');
         });
       });
     } catch (err) {
+      if (token !== this.renderToken) return;
+      content.classList.remove('is-refreshing');
       content.innerHTML = `<div class="empty-state"><p>Error: ${err.message}</p></div>`;
       content.classList.add('visible');
     }
@@ -66,6 +118,7 @@ const HomePage = {
       Router.navigate(`/home?month=${newMonth}`);
     }, { allowFuture: true });
     transactionPane.appendChild(monthNav);
+    transactionPane.appendChild(this.renderFlow(summary, options.overview, options.owners || []));
 
     const incomeHidden = this.isHidden('home');
 
@@ -84,6 +137,7 @@ const HomePage = {
     this.attachEconomicDrilldown(savingsCard, overview, 'savings');
     statsRow.appendChild(savingsCard);
 
+    this.keyStatValues(statsRow);
     const sensitiveValues = $$('.stat-value', statsRow);
     if (incomeHidden) {
       sensitiveValues.forEach(value => value.classList.add('income-blurred'));
@@ -135,6 +189,7 @@ const HomePage = {
         const nowHidden = !this.isHidden('home');
         this.applyStatsPrivacy(nowHidden);
         sensitiveValues.forEach(value => value.classList.toggle('income-blurred', nowHidden));
+        eyeBtn.setAttribute('aria-pressed', String(nowHidden));
         eyeBtn.innerHTML = nowHidden ? SVG_EYE_CLOSED : SVG_EYE_OPEN;
         eyeBtn.title = nowHidden ? 'Mostrar ingresos' : 'Ocultar ingresos';
       });
@@ -175,13 +230,18 @@ const HomePage = {
             item.dataset.privateAriaLabel = privateLabel;
 
             const colors = { expense: 'var(--expense-color)', income: 'var(--income-color)', refund: 'var(--refund-color)', transfer: 'var(--accent)' };
-            const icons = { expense: '💸', income: '💰', refund: '↩️', transfer: '↔️' };
+            const icons = {
+              expense: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+              income: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+              refund: '<path d="M9 14l-4-4 4-4M5 10h9a5 5 0 010 10h-2"/>',
+              transfer: '<path d="M4 7h15m0 0-4-4m4 4-4 4M20 17H5m0 0 4-4m-4 4 4 4"/>'
+            };
 
             const iconBg = colors[tx.tipo] || 'var(--text-muted)';
             const icon = create('div', {
               className: 'transaction-icon',
-              style: { background: `${iconBg}22`, color: iconBg },
-              textContent: icons[tx.tipo]
+              style: { background: `color-mix(in srgb, ${iconBg} 14%, transparent)`, color: iconBg },
+              innerHTML: `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[tx.tipo] || icons.transfer}</svg>`
             });
 
             const info = create('div', { className: 'transaction-info' });
@@ -264,8 +324,6 @@ const HomePage = {
     ];
 
     this.renderDesktopStats(statsRow, descriptors, values, hidden, overview);
-    content.appendChild(statsRow);
-    content.appendChild(this.renderAccountCards(options.accounts || []));
 
     const controls = create('div', { className: 'desktop-home-controls', 'aria-label': 'Controles de inicio' });
     const controlActions = create('div', { className: 'desktop-control-actions' });
@@ -297,6 +355,7 @@ const HomePage = {
       eyeButton.setAttribute('aria-pressed', String(shouldHide));
       this.renderDesktopStats(statsRow, descriptors, values, shouldHide, overview);
       this.renderFavoriteSlot();
+      if (this.flowRoot) MoneyFlow.setHidden(this.flowRoot, shouldHide);
     });
     controlActions.appendChild(eyeButton);
 
@@ -320,6 +379,9 @@ const HomePage = {
     controls.appendChild(controlActions);
     controls.appendChild(monthSelector);
     content.appendChild(controls);
+    content.appendChild(this.renderFlow(summary, overview, options.owners || []));
+    content.appendChild(statsRow);
+    content.appendChild(this.renderAccountCards(options.accounts || []));
 
     const workspace = create('div', { className: 'desktop-home-workspace' });
     const transactionsPanel = create('section', { className: 'desktop-home-transactions', 'aria-label': 'Transacciones' });
@@ -400,6 +462,7 @@ const HomePage = {
       card.appendChild(value);
       container.appendChild(card);
     });
+    this.keyStatValues(container);
     this.observeStatRow(container);
     requestAnimationFrame(() => this.fitStatValues(container));
   },
@@ -483,6 +546,8 @@ const HomePage = {
     favoriteCard.setAttribute('aria-label', `Favorito: ${this.favorite.label || 'Analítica'}`);
     favoriteCard.setAttribute('tabindex', '0');
     favoriteCard.querySelectorAll('.analytics-favorite-toggle, .chart-tooltip').forEach(node => node.remove());
+    // The replica is a copy: it must never take over the live identity of the source chart during a morph.
+    favoriteCard.querySelectorAll('[data-live-key]').forEach(node => node.removeAttribute('data-live-key'));
     favoriteCard.querySelectorAll('.chart-title').forEach(node => node.remove());
 
     const favoriteLayouts = {
@@ -816,6 +881,14 @@ const HomePage = {
   },
 
   observeStatRow(row) {
+    if (row && !row.__countRefit) {
+      // Values count up on entry: fit them again once the final text is in place.
+      row.__countRefit = true;
+      row.addEventListener('countend', () => {
+        cancelAnimationFrame(row.__refitFrame);
+        row.__refitFrame = requestAnimationFrame(() => this.fitStatValues(row));
+      });
+    }
     if (!row || typeof ResizeObserver === 'undefined') return;
     if (!this.statFitObserver) {
       this.statFitObserver = new ResizeObserver(entries => {
@@ -881,7 +954,7 @@ const HomePage = {
     cardHeader.appendChild(create('span', { className: 'account-card-name', textContent: `${isSub ? '↳ ' : ''}${account.nombre}${account.primary ? ' · Principal' : ''}` }));
     cardHeader.appendChild(create('span', { className: 'account-card-currency', textContent: account.currency }));
     card.appendChild(cardHeader);
-    const balance = create('p', { className: 'account-card-balance sensitive-value' });
+    const balance = create('p', { className: 'account-card-balance sensitive-value', dataset: { liveKey: `account:${account.id}` } });
     if (account.balanceStatus === 'verified') {
       this.markSensitive(balance, formatearMoneda(account.balance, account.currency), 'accounts');
     } else {
@@ -930,6 +1003,7 @@ const HomePage = {
   applyStatsPrivacy(hidden) {
     this.storePrivacy('home', hidden);
     this.maskScope('home', hidden);
+    if (this.flowRoot) MoneyFlow.setHidden(this.flowRoot, hidden);
     $$('[data-private-aria-label]').forEach(element => {
       element.setAttribute('aria-label', hidden ? element.dataset.privateAriaLabel : element.dataset.publicAriaLabel);
     });

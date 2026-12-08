@@ -102,7 +102,7 @@ const SummaryPage = {
       chartCard.appendChild(create('div', { className: 'chart-title', textContent: 'Distribución de gastos' }));
 
       const chartWrapper = create('div', { style: { display: 'flex', justifyContent: 'center' } });
-      const canvas = create('canvas', { className: 'chart-canvas', role: 'img', 'aria-label': 'Gráfico de distribución de gastos por categoría' });
+      const canvas = create('canvas', { className: 'chart-canvas', role: 'img', 'aria-label': 'Gráfico de distribución de gastos por categoría', dataset: { liveKey: 'chart:expense-distribution' } });
       chartWrapper.appendChild(canvas);
       chartCard.appendChild(chartWrapper);
 
@@ -167,7 +167,7 @@ const SummaryPage = {
              <span style="font-weight:600;">${formatearMoneda(cat.neto, summary.activeCurrency || 'ARS')} <span style="color:var(--text-muted); font-weight:400; font-size:var(--font-sm);">(${pct}%)</span></span>
           </div>
           <div class="category-bar-track">
-            <div class="category-bar-fill" style="width:${barWidth}%; background:${cat.color || '#6c6c7c'};"></div>
+            <div class="category-bar-fill" data-live-key="bar:${cat.id || cat.nombre}" data-live-bar style="width:${barWidth}%; background:${cat.color || '#6c6c7c'};"></div>
           </div>
         `;
         breakdownContent.appendChild(row);
@@ -188,7 +188,7 @@ const SummaryPage = {
       fvCard.appendChild(create('div', { className: 'chart-title', textContent: 'Fijo vs Variable' }));
 
       const fvWrapper = create('div', { style: { display: 'flex', justifyContent: 'center' } });
-      const fvCanvas = create('canvas', { className: 'chart-canvas', role: 'img', 'aria-label': 'Gráfico de gastos fijos y variables' });
+      const fvCanvas = create('canvas', { className: 'chart-canvas', role: 'img', 'aria-label': 'Gráfico de gastos fijos y variables', dataset: { liveKey: 'chart:fixed-variable' } });
       fvWrapper.appendChild(fvCanvas);
       fvCard.appendChild(fvWrapper);
 
@@ -228,7 +228,7 @@ const SummaryPage = {
       card.dataset.favoriteLabel = `Ingresos A vs B · ${item.ownerName} · ${item.currency}`;
       card.appendChild(create('div', { className: 'chart-title', textContent: `Ingresos A vs B · ${item.ownerName} (${item.currency})` }));
       const wrapper = create('div', { style: { display: 'flex', justifyContent: 'center' } });
-      const canvas = create('canvas', { className: 'chart-canvas', role: 'img', 'aria-label': `Gráfico de ingresos A y B para ${item.ownerName} en ${item.currency}` });
+      const canvas = create('canvas', { className: 'chart-canvas', role: 'img', 'aria-label': `Gráfico de ingresos A y B para ${item.ownerName} en ${item.currency}`, dataset: { liveKey: `chart:income-ab:${item.ownerId || 'unassigned'}:${item.currency}` } });
       wrapper.appendChild(canvas);
       card.appendChild(wrapper);
       const legend = create('div', { className: 'fv-legend' });

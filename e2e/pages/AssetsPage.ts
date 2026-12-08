@@ -129,8 +129,9 @@ export class AssetsPage extends BasePage {
   async chooseHistoryCurrentYearAll(): Promise<void> {
     const year = String(new Date().getFullYear());
     const history = this.page.locator('.asset-history');
-    await history.getByLabel('Mes', { exact: true }).selectOption('all');
-    await history.getByLabel('Año', { exact: true }).selectOption(year);
+    // The enhanced select keeps a hidden native <select> with the same label as its combobox button.
+    await history.locator('select[aria-label="Mes"]').selectOption('all');
+    await history.locator('select[aria-label="Año"]').selectOption(year);
   }
 
   async expectHistoryRowState(concept: string, state: string): Promise<void> {

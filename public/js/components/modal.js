@@ -39,15 +39,11 @@ const Modal = {
     const overlay = create('div', {
       className: panel && options.fullscreenOnMobile ? 'modal-overlay modal-overlay-fullscreen' : 'modal-overlay',
       dataset: { modalDepth: String(depth) },
-      style: {
-        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-        background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center',
-        justifyContent: 'center', zIndex: 150 + depth * 10, padding: '16px'
-      }
+      style: { zIndex: 150 + depth * 10 }
     });
 
     const modal = create('div', {
-      className: panel ? `card fade-in modal-panel${options.fullscreenOnMobile ? ' modal-fullscreen-mobile' : ''}` : 'card fade-in',
+      className: panel ? `card modal-dialog modal-panel${options.fullscreenOnMobile ? ' modal-fullscreen-mobile' : ''}` : 'card modal-dialog',
       role: 'dialog',
       'aria-modal': 'true',
       'aria-labelledby': titleId,
@@ -63,20 +59,18 @@ const Modal = {
         type: 'button',
         className: 'btn btn-ghost btn-sm modal-back',
         'aria-label': 'Volver a la ventana anterior',
-        textContent: '← Atrás',
+        innerHTML: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg><span>Atrás</span>',
         onClick: () => this.hide()
       })] : []),
-      create('h3', { id: titleId, textContent: title, style: { fontSize: 'var(--font-lg)', fontWeight: '700' } })
+      create('h3', { id: titleId, className: 'modal-title', textContent: title })
     ]);
-    const header = create('div', {
-      style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }
-    }, [
+    const header = create('div', { className: 'modal-header' }, [
       titleGroup,
       create('button', {
         type: 'button',
         'aria-label': 'Cerrar',
-        textContent: '✕',
-        style: { background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '20px', cursor: 'pointer' },
+        className: 'modal-close',
+        innerHTML: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
         onClick: () => this.hide()
       })
     ]);
@@ -100,8 +94,7 @@ const Modal = {
 
     if (options.footer) {
       const footer = create('div', {
-        ...(panel ? { className: 'modal-panel-footer' } : {}),
-        style: { marginTop: '16px', display: 'flex', gap: '8px', justifyContent: 'flex-end' }
+        className: panel ? 'modal-footer modal-panel-footer' : 'modal-footer'
       });
       if (typeof options.footer === 'string') {
         footer.innerHTML = options.footer;

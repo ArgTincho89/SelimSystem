@@ -379,7 +379,7 @@ const TransactionForm = {
       updateRecurringVisibility();
     }
 
-    const allocationSection = create('section', { className: 'form-group', style: { borderTop: '1px solid var(--border-color)', paddingTop: '10px' } });
+    const allocationSection = create('section', { className: 'form-group form-subsection', style: { borderTop: '1px solid var(--border-color)', paddingTop: '10px' } });
     allocationSection.appendChild(create('strong', { textContent: 'Atribución del movimiento' }));
     allocationSection.appendChild(create('small', { textContent: 'Las asignaciones describen el destino del importe; no crean movimientos ni alteran los totales. En un gasto nuevo, elegir un vencimiento lo registra como pago de ese vencimiento.' }));
     const allocationRows = create('div', { style: { display: 'grid', gap: '10px', marginTop: '8px' } });

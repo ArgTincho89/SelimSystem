@@ -100,16 +100,16 @@ const AlertsPage = {
 
   renderAlert(alert) {
     const overdue = alert.status === 'overdue';
-    const card = create('article', { className: 'card', dataset: { alertId: alert.id }, style: { display: 'grid', gap: '8px', borderLeft: `4px solid ${overdue ? 'var(--danger)' : 'var(--accent)'}` } }, [
-      create('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } }, [
-        create('strong', { textContent: alert.type === 'rent_due' && modalityLabel(alert.modality) ? `${alert.title} · ${modalityLabel(alert.modality)}` : alert.title }),
-        create('span', { className: overdue ? 'text-danger' : 'text-muted', textContent: overdue ? `Vencido · ${formatDate(alert.date)}` : formatDate(alert.date) })
+    const card = create('article', { className: 'card alert-item', dataset: { alertId: alert.id, tone: overdue ? 'overdue' : 'upcoming' } }, [
+      create('div', { className: 'alert-item-head' }, [
+        create('strong', { className: 'alert-item-title', textContent: alert.type === 'rent_due' && modalityLabel(alert.modality) ? `${alert.title} · ${modalityLabel(alert.modality)}` : alert.title }),
+        create('span', { className: `alert-item-date ${overdue ? 'text-danger' : 'text-muted'}`, textContent: overdue ? `Vencido · ${formatDate(alert.date)}` : formatDate(alert.date) })
       ]),
-      create('div', { textContent: alert.message || alert.title })
+      create('div', { className: 'alert-item-message', textContent: alert.message || alert.title })
     ]);
-    const actions = create('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } });
-    this.actionsFor(alert).forEach(([label, handler, primary]) => actions.appendChild(create('button', {
-      className: `btn ${primary ? 'btn-secondary' : 'btn-ghost'} btn-sm`, type: 'button', textContent: label, onClick: () => this.run(handler)
+    const actions = create('div', { className: 'alert-item-actions' });
+    this.actionsFor(alert).forEach(([label, handler, primary], index) => actions.appendChild(create('button', {
+      className: `btn ${primary || index === 0 ? 'btn-secondary alert-item-primary' : 'btn-ghost'} btn-sm`, type: 'button', textContent: label, onClick: () => this.run(handler)
     })));
     card.appendChild(actions);
     return card;
