@@ -1,6 +1,6 @@
 # SelimSystem — Documento funcional
 
-**Versión del producto:** 1.22.0
+**Versión del producto:** 1.23.0
 **Entorno productivo:** https://selimsystem.fly.dev
 **Fecha del documento:** 20/11/2026
 
@@ -762,6 +762,15 @@ Sección con el contenido descrito en el capítulo 8 (alta, edición, subcategor
 - Se registran todas las acciones de escritura (altas, ediciones, bajas, cobros, pagos, deshacer...). Se guardan solo el tipo de acción, la referencia y el mensaje, nunca contraseñas ni contenidos. Las entradas se conservan **12 meses**.
 
 ### 13.3 Ayuda (asistente guiado)
+
+**Desde la versión 1.23.0 la Ayuda hace las cosas por la persona** (detalle de todos los casos en `docs/ASISTENTE-CASUISTICAS.md`):
+
+- Al abrirla muestra **¿Qué necesitás hacer?** con 8 opciones: Alquileres e inquilinos; Pagar impuestos, servicios y expensas; Ver qué tengo pendiente; Anotar plata que entró o salió; Mis propiedades y vehículos; Personas, cuentas y categorías; Corregir algo que salió mal; Aprender cómo se hace algo (el manual descripto más abajo). También se puede escribir con palabras propias.
+- Cada elección **mueve la aplicación**: navega a la pantalla, marca el bien, la obligación, el mes o el aviso elegido y abre la ventana correspondiente. Luego pregunta **de a un dato**, con una explicación simple y opciones grandes (indicando el paso, por ejemplo "paso 3 de 8"), y completa en vivo el mismo campo del formulario. Las listas muestran solo lo que aplica a ese caso.
+- Antes de guardar muestra un **resumen** de lo que va a hacer y pide **Sí, guardar**; **No, quiero cambiar algo** vuelve a la última respuesta y **Cancelar todo** cierra sin guardar. El guardado se hace con el botón real del formulario, con las mismas validaciones; si la aplicación rechaza un dato, el asistente muestra el error y permite corregirlo.
+- **Deshacer última acción** (siempre visible, con una leyenda de lo que deshará) retrocede un paso por vez hasta el comienzo: quita la última respuesta y rearma el formulario, sale del caso, vuelve al menú anterior o, si lo último fue guardar, lo deshace con la operación inversa de la aplicación previa confirmación ("¿Lo deshago?"). Las acciones que la aplicación no permite revertir (ajustar o finalizar un alquiler, revertir pagos, anular resoluciones, deshacer cobros, cancelar vencimientos, borrar movimientos) se avisan antes de confirmar y no se deshacen automáticamente.
+- **Menú** vuelve al menú principal descartando lo no guardado. Con la Ayuda abierta, las ventanas de la aplicación se corren a un costado (en el celular, la Ayuda es un panel inferior y la ventana queda arriba).
+
 
 **Propósito:** resolver dudas de uso sin salir de la pantalla. Es un árbol de ayuda fijo (sin inteligencia artificial ni consultas externas) que se recorre con números, de lo general a lo particular, hasta llegar a instrucciones paso a paso con los nombres exactos de botones, pestañas y campos, y una pista "Si algo no cierra".
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.23.0] - 2026-12-08
+
+### Added
+- **Ayuda que hace las cosas por vos**: el asistente ahora maneja la aplicación mientras se le responde. Al elegir un tema navega a la pantalla que corresponde (Alquileres → Bienes, Pagos → Obligaciones, Gastos → Inicio, Personas → Configuración), al elegir un bien lo marca en pantalla y abre su ventana en el modo correcto (por ejemplo **Declaración de alquiler**), y pregunta de a un dato por vez —con una explicación simple de para qué sirve— completando el mismo formulario en vivo. Las listas muestran solo lo que aplica (por ejemplo, para declarar un alquiler, solo los inmuebles sin alquiler vigente; para pagar, solo los vencimientos pendientes).
+- Más de 30 casos guiados: declarar, cobrar, ajustar, terminar y ver un alquiler; deshacer un cobro; pagar una cuenta, registrar el pago del inquilino, crear una obligación, revertir un pago, anular una resolución y cancelar un vencimiento; anotar gasto, ingreso, reembolso o transferencia, ver un mes y borrar un movimiento; agregar un bien, ver su ficha o historial y dejarle una nota; agregar inquilino, titular, proveedor, cuenta o categoría; ver Logs; y **Ver qué tengo pendiente**, que lista los avisos y lleva directo al caso que resuelve cada uno (pagar, cobrar, marcar cheque, confirmar cuota). Se puede escribir con palabras propias ("pagar expensas", "cobrar alquiler").
+- **Confirmación antes de guardar**: antes de cada cambio el asistente resume en palabras qué va a hacer y pide **Sí, guardar**; también se puede **cambiar algo** o **cancelar todo** sin guardar nada. Los casos que no se pueden deshacer lo avisan en ese resumen.
+- **Deshacer última acción**, siempre visible: vuelve un paso por vez hasta el comienzo de la conversación (quita la última respuesta y rearma el formulario, sale del caso o vuelve al menú anterior) y, si lo último fue guardar, lo deshace con las operaciones inversas de la aplicación (revertir pago, deshacer cobro, quitar la declaración, borrar el movimiento, etc.) después de pedir confirmación, dejando el formulario como estaba antes de guardar.
+- Con la Ayuda abierta las ventanas de la aplicación se corren para que se vea el formulario que se está completando (al costado en pantallas anchas; arriba en el celular, con la Ayuda como panel inferior). El manual paso a paso anterior sigue disponible como **Aprender cómo se hace algo**.
+
+### Changed
+- **Rediseño visual** de toda la aplicación conservando la paleta, los temas claro y oscuro y la experiencia de escritorio por defecto: tipografía Onest, nuevos íconos y marca, navegación, tarjetas, ventanas, controles de formulario y gráficos renovados, con animaciones que respetan "reducir movimiento". No cambian funcionalidades, flujos ni datos.
+
 ## [1.22.0] - 2026-11-27
 
 ### Added
