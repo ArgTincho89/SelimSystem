@@ -40,6 +40,7 @@ const HelpAssistant = {
     this.bubble.hidden = true;
     this.applySize(this.loadSize());
     this.renderAll();
+    this.dock(true);
     this.focusInput();
     this.loadHistory();
   },
@@ -48,6 +49,7 @@ const HelpAssistant = {
     if (!this.root || this.root.hidden) return;
     this.minimized = true;
     this.root.hidden = true;
+    this.dock(false);
     this.bubble.hidden = false;
     this.bubble.focus();
   },
@@ -58,6 +60,7 @@ const HelpAssistant = {
     this.root.hidden = false;
     this.bubble.hidden = true;
     this.renderAll();
+    this.dock(true);
     this.focusInput();
     return undefined;
   },
@@ -69,6 +72,8 @@ const HelpAssistant = {
     this.minimized = false;
     this.root.hidden = true;
     this.bubble.hidden = true;
+    this.dock(false);
+    if (typeof AssistantDrive !== 'undefined') AssistantDrive.clearFocus();
     const navButton = typeof document !== 'undefined' ? document.querySelector('#navbar [data-action="help"]') : null;
     if (navButton) navButton.focus();
   },
@@ -87,6 +92,13 @@ const HelpAssistant = {
     const text = String(raw == null ? '' : raw).trim();
     if (!text) {
       this.focusInput();
+      return;
+    }
+    if (this.acting()) {
+      if (this.session.runner.isRunning()) return;
+      this.pushMessage({ from: 'user', text: chipLabel || text });
+      if (this.els.input) this.els.input.value = '';
+      this.session.runner.input(text);
       return;
     }
     const label = chipLabel || this.session.engine.labelFor(text);
@@ -127,8 +139,113 @@ const HelpAssistant = {
 
   startSession() {
     const engine = HelpEngine.create(HelpTree);
-    this.session = { id: `help-${Date.now()}-${++this.seq}`, userId: this.userId(), startedAt: new Date().toISOString(), engine, messages: [] };
+    this.session = { id: `help-${Date.now()}-${++this.seq}`, userId: this.userId(), startedAt: new Date().toISOString(), engine, messages: [], runner: null, manual: false };
+    // The action assistant (it does things on the screens) is the default when its scripts are loaded; the
+    // step-by-step manual stays one option away ("Aprender cómo se hace algo").
+    if (this.actionsAvailable()) {
+      this.session.runner = AssistantRunner.create(this.runnerUi());
+      this.session.runner.start();
+      this.session.messages.forEach(message => { message.at = this.session.startedAt; });
+      return;
+    }
     engine.start().forEach(message => this.session.messages.push({ from: 'bot', at: this.session.startedAt, ...message }));
+  },
+
+  actionsAvailable() {
+    return typeof AssistantRunner !== 'undefined' && typeof AssistantFlows !== 'undefined' && typeof AssistantDrive !== 'undefined';
+  },
+
+  // True while the conversation is with the action assistant (not the manual, not a past chat).
+  acting() {
+    return Boolean(this.session && this.session.runner && !this.session.manual && !this.viewingId);
+  },
+
+  runnerUi() {
+    return {
+      emit: message => this.pushMessage({ from: 'bot', act: true, ...message }),
+      busy: (on, text) => this.setBusy(on, text),
+      refreshBar: () => this.renderActionBar(),
+      switchToManual: () => this.switchToManual()
+    };
+  },
+
+  switchToManual() {
+    if (!this.session) return;
+    this.session.manual = true;
+    this.session.engine.start().forEach(message => this.pushMessage({ from: 'bot', ...message }));
+    this.renderActionBar();
+    this.updateInputMode();
+  },
+
+  backToActions() {
+    if (!this.session || !this.session.runner) return;
+    this.session.manual = false;
+    this.pushMessage({ from: 'bot', act: true, type: 'text', text: 'Volvimos al asistente que hace las cosas por vos.' });
+    this.session.runner.home();
+    this.renderActionBar();
+  },
+
+  // While the assistant works on the screens, a "thinking" row explains what it is doing and the controls rest.
+  setBusy(on, text) {
+    this.busy = Boolean(on);
+    if (!this.root) return;
+    this.root.classList.toggle('help-busy', this.busy);
+    const { typing, typingText } = this.els;
+    if (typing) {
+      typing.hidden = !this.busy;
+      if (typingText) typingText.textContent = text || 'Un momento…';
+      if (this.busy && this.els.messages) this.els.messages.appendChild(typing);
+      if (this.busy) this.scrollToEnd();
+    }
+    this.refreshChips(Boolean(this.viewingId));
+    this.renderActionBar();
+  },
+
+  renderActionBar() {
+    const { actionBar, undoButton, undoHint, homeButton, manualBack } = this.els;
+    if (!actionBar) return;
+    const runner = this.session && this.session.runner;
+    const visible = Boolean(runner) && !this.viewingId;
+    actionBar.hidden = !visible;
+    if (!visible) return;
+    const manual = this.session.manual;
+    undoButton.hidden = manual;
+    homeButton.hidden = manual;
+    manualBack.hidden = !manual;
+    const can = !manual && runner.canUndo() && !this.busy;
+    undoButton.disabled = !can;
+    homeButton.disabled = this.busy;
+    const hint = runner.undoHint();
+    undoHint.textContent = hint ? `(${hint})` : '';
+    undoButton.setAttribute('aria-label', hint ? `Deshacer última acción: ${hint}` : 'Deshacer última acción');
+    this.updateInputMode();
+  },
+
+  updateInputMode() {
+    const { input } = this.els;
+    if (!input || this.viewingId) return;
+    if (!this.acting()) {
+      input.setAttribute('inputmode', 'numeric');
+      input.placeholder = 'Escribí un número…';
+      return;
+    }
+    const current = this.session.runner.current() || {};
+    const kind = current.kind === 'step' ? current.step.type : current.kind;
+    const placeholders = {
+      menu: 'Escribí qué necesitás o el número…',
+      search: 'Escribí el número de la opción…',
+      choose: 'Escribí el número o tocá una opción…',
+      multi: 'Escribí los números, por ejemplo 1, 2…',
+      money: 'Escribí el importe, por ejemplo 150000…',
+      date: 'Escribí la fecha (día-mes-año) o «hoy»…',
+      number: 'Escribí el número…',
+      text: 'Escribí acá…',
+      confirm: 'Escribí «sí» o «no»…',
+      undo: 'Escribí «sí» o «no»…'
+    };
+    input.placeholder = placeholders[kind] || 'Escribí acá…';
+    input.setAttribute('inputmode', kind === 'money' || kind === 'number' ? 'decimal' : 'text');
+    input.maxLength = kind === 'text' ? 1000 : 200;
   },
 
   // Saves the active chat on the server when the user interacted with it, then forgets it. A failed save keeps
@@ -168,10 +285,26 @@ const HelpAssistant = {
   },
 
   toChat(session) {
-    return { id: session.id, startedAt: session.startedAt, endedAt: new Date().toISOString(), title: session.engine.title(), messages: session.messages };
+    const title = session.runner && session.runner.interacted() && !session.manual ? session.runner.title() : session.engine.title();
+    return { id: session.id, startedAt: session.startedAt, endedAt: new Date().toISOString(), title, messages: session.messages };
+  },
+
+  // Plain-text version of an assistant message, used by the saved history (the server stores text only).
+  plainOf(message) {
+    const lines = [];
+    if (message.title && message.type !== 'text') lines.push(message.title);
+    if (message.text) lines.push(message.text);
+    if (message.why) lines.push(message.why);
+    (message.lines || []).forEach(line => lines.push(`• ${line}`));
+    if (message.note) lines.push(message.note);
+    if (message.warning) lines.push(`Atención: ${message.warning}`);
+    if (message.empty) lines.push(message.empty);
+    (message.options || []).forEach(option => lines.push(`${option.key} · ${option.label}`));
+    return lines.join('\n');
   },
 
   pushMessage(message) {
+    if (message.act && message.from === 'bot') message.plain = this.plainOf(message);
     const entry = { at: new Date().toISOString(), ...message };
     this.session.messages.push(entry);
     if (!this.viewingId) this.appendMessage(entry, true);
@@ -190,11 +323,35 @@ const HelpAssistant = {
     on(form, 'submit', event => { event.preventDefault(); this.send(input.value); });
 
     const messages = create('div', { className: 'help-messages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Mensajes del asistente' });
+    const typingText = create('span', { className: 'help-typing-text', textContent: 'Un momento…' });
+    const typing = create('div', { className: 'help-msg-row help-msg-row-bot help-typing', role: 'status', hidden: true }, [
+      create('div', { className: 'help-msg help-msg-bot help-typing-bubble' }, [
+        create('span', { className: 'help-typing-dots', 'aria-hidden': 'true' }, [create('i'), create('i'), create('i')]),
+        typingText
+      ])
+    ]);
+    const undoHint = create('span', { className: 'help-undo-hint' });
+    const undoButton = create('button', {
+      className: 'help-undo', type: 'button', 'data-repeatable': 'true', title: 'Vuelve un paso atrás; si lo último fue guardar, lo deshace (te pido confirmación)',
+      onClick: () => { if (this.session && this.session.runner) this.session.runner.undo(); }
+    }, [
+      create('span', { className: 'help-undo-icon', 'aria-hidden': 'true' }),
+      create('span', { className: 'help-undo-label' }, [create('strong', { textContent: 'Deshacer última acción' }), undoHint])
+    ]);
+    const homeButton = create('button', {
+      className: 'help-home', type: 'button', 'data-repeatable': 'true', textContent: 'Menú', title: 'Volver al menú principal (cancela lo que no se guardó)',
+      onClick: () => { if (this.session && this.session.runner && !this.busy) { this.pushMessage({ from: 'user', text: 'Menú' }); this.session.runner.home(); } }
+    });
+    const manualBack = create('button', {
+      className: 'help-home help-manual-back', type: 'button', 'data-repeatable': 'true', textContent: 'Volver al asistente que hace las cosas', hidden: true,
+      onClick: () => this.backToActions()
+    });
+    const actionBar = create('div', { className: 'help-action-bar', hidden: true }, [undoButton, homeButton, manualBack]);
     const bannerText = create('p', { className: 'help-readonly-text' });
     const backButton = create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Volver a la conversación actual', onClick: () => this.backToActive() });
     const bannerNew = create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Nueva conversación', onClick: () => this.newChat() });
     const banner = create('div', { className: 'help-readonly-banner', role: 'status', hidden: true }, [bannerText, create('div', { className: 'help-readonly-actions' }, [backButton, bannerNew])]);
-    const chat = create('section', { className: 'help-chat', 'aria-label': 'Conversación' }, [banner, messages, form]);
+    const chat = create('section', { className: 'help-chat', 'aria-label': 'Conversación' }, [banner, messages, actionBar, form]);
 
     const historyList = create('ul', { className: 'help-history-list' });
     const history = create('aside', { className: 'help-history', id: 'help-history-panel', 'aria-label': 'Conversaciones anteriores' }, [
@@ -207,11 +364,14 @@ const HelpAssistant = {
       'aria-controls': 'help-history-panel', 'aria-expanded': 'false', 'aria-label': 'Mostrar u ocultar el historial de conversaciones',
       onClick: () => this.toggleHistory()
     });
+    const acts = this.actionsAvailable();
+    const subtitle = create('span', { className: 'help-header-subtitle', textContent: acts ? 'Te guío y lo hago por vos' : 'Asistente guiado' });
     const header = create('header', { className: 'help-header' }, [
       historyToggle,
+      ...(acts ? [create('span', { className: 'help-mark', 'aria-hidden': 'true' }, [create('i'), create('i'), create('i')])] : []),
       create('div', { className: 'help-header-title' }, [
         create('strong', { textContent: 'Ayuda' }),
-        create('span', { className: 'help-header-subtitle', textContent: 'Asistente guiado' })
+        subtitle
       ]),
       create('div', { className: 'help-header-actions' }, [
         create('button', { className: 'help-icon-btn', type: 'button', textContent: '+', title: 'Nueva conversación', 'aria-label': 'Nueva conversación', onClick: () => this.newChat() }),
@@ -245,7 +405,7 @@ const HelpAssistant = {
     document.body.appendChild(bubble);
     this.root = root;
     this.bubble = bubble;
-    this.els = { input, send, form, messages, banner, bannerText, backButton, history, historyList, historyToggle, handle };
+    this.els = { input, send, form, messages, banner, bannerText, backButton, history, historyList, historyToggle, handle, typing, typingText, actionBar, undoButton, undoHint, homeButton, manualBack, subtitle };
     this.listen();
   },
 
@@ -328,13 +488,17 @@ const HelpAssistant = {
     input.disabled = readOnly;
     send.disabled = readOnly;
     input.placeholder = readOnly ? 'Conversación de solo lectura' : 'Escribí un número…';
+    if (this.els.subtitle) this.els.subtitle.textContent = this.session && this.session.runner && !this.session.manual ? 'Te guío y lo hago por vos' : 'Asistente guiado';
     // Re-rendering a whole conversation must not be read out again by screen readers.
     messages.setAttribute('aria-live', 'off');
     clearElement(messages);
     const list = readOnly ? past.messages : (this.session ? this.session.messages : []);
     list.forEach(message => this.appendMessage(message, false));
     this.refreshChips(readOnly);
+    if (!readOnly && this.busy && this.els.typing) messages.appendChild(this.els.typing);
     messages.setAttribute('aria-live', readOnly ? 'off' : 'polite');
+    this.renderActionBar();
+    if (!readOnly) this.updateInputMode();
     this.scrollToEnd();
   },
 
@@ -342,6 +506,7 @@ const HelpAssistant = {
     const container = this.els.messages;
     if (!container) return;
     container.appendChild(this.messageNode(message));
+    if (this.busy && this.els.typing && this.els.typing.parentNode === container) container.appendChild(this.els.typing);
     if (live) {
       this.refreshChips(false);
       this.scrollToEnd();
@@ -352,12 +517,105 @@ const HelpAssistant = {
   refreshChips(readOnly) {
     const groups = $$('.help-options', this.els.messages);
     groups.forEach((group, index) => {
-      const enabled = !readOnly && index === groups.length - 1;
+      const enabled = !readOnly && !this.busy && index === groups.length - 1;
       $$('button', group).forEach(button => { button.disabled = !enabled; });
     });
   },
 
+  // Messages of the action assistant: menus as cards, questions with their explanation and progress, the summary
+  // to confirm before saving, results and errors. Saved chats only keep the plain text.
+  actionNode(message) {
+    const tone = message.type === 'error' ? ' help-msg-error' : message.type === 'done' ? ' help-msg-done' : message.type === 'confirm' ? ' help-msg-confirm' : message.tone === 'intro' ? ' help-msg-intro' : '';
+    const bubble = create('div', { className: `help-msg help-msg-bot help-msg-act${tone}` });
+    const live = !this.viewingId;
+    if (message.type === 'text' || message.type === 'error' || message.type === 'done') {
+      if (message.title) bubble.appendChild(create('p', { className: 'help-msg-title', textContent: message.title }));
+      bubble.appendChild(create('p', { className: 'help-msg-text', textContent: message.text || '' }));
+    } else if (message.type === 'menu') {
+      bubble.appendChild(create('p', { className: 'help-msg-title', textContent: message.title }));
+      if (message.text) bubble.appendChild(create('p', { className: 'help-msg-text help-msg-hint', textContent: message.text }));
+      bubble.appendChild(this.actionOptions(message, live));
+    } else if (message.type === 'ask') {
+      if (message.progress && message.progress.total > 1) {
+        const ratio = Math.max(0, Math.min(1, (message.progress.index - 1) / message.progress.total));
+        bubble.appendChild(create('div', { className: 'help-progress', 'aria-label': `Paso ${message.progress.index} de ${message.progress.total}` }, [
+          create('span', { className: 'help-progress-text', textContent: `${message.flowTitle ? `${message.flowTitle} · ` : ''}paso ${message.progress.index} de ${message.progress.total}` }),
+          create('span', { className: 'help-progress-track', 'aria-hidden': 'true' }, [create('span', { className: 'help-progress-fill', style: { width: `${Math.round(ratio * 100)}%` } })])
+        ]));
+      }
+      bubble.appendChild(create('p', { className: 'help-msg-question', textContent: message.text }));
+      if (message.why) bubble.appendChild(create('p', { className: 'help-why', textContent: message.why }));
+      if (message.empty) bubble.appendChild(create('p', { className: 'help-msg-text help-empty', textContent: message.empty }));
+      if (message.input) {
+        const hints = { money: 'Escribí el importe abajo', date: 'Escribí la fecha abajo', text: 'Escribilo abajo', number: 'Escribí el número abajo' };
+        bubble.appendChild(create('p', { className: 'help-input-hint', textContent: `${hints[message.input] || 'Escribilo abajo'}${(message.options || []).length ? ' o elegí:' : '.'}` }));
+      }
+      if ((message.options || []).length) bubble.appendChild(this.actionOptions(message, live));
+    } else if (message.type === 'confirm') {
+      bubble.appendChild(create('p', { className: 'help-msg-title', textContent: message.title }));
+      if (message.lead) bubble.appendChild(create('p', { className: 'help-msg-text help-msg-hint', textContent: message.lead }));
+      bubble.appendChild(create('ul', { className: 'help-summary' }, (message.lines || []).map(line => create('li', { textContent: line }))));
+      if (message.note) bubble.appendChild(create('p', { className: 'help-why', textContent: message.note }));
+      if (message.warning) bubble.appendChild(create('p', { className: 'help-warning', role: 'note' }, [create('strong', { textContent: 'Atención: ' }), message.warning]));
+      bubble.appendChild(this.actionOptions(message, live));
+    } else {
+      bubble.appendChild(create('p', { className: 'help-msg-text help-msg-plain', textContent: message.plain || message.text || '' }));
+    }
+    bubble.appendChild(create('span', { className: 'help-msg-time', textContent: this.time(message.at) }));
+    return create('div', { className: 'help-msg-row help-msg-row-bot' }, [bubble]);
+  },
+
+  actionOptions(message, live) {
+    const runner = this.session && this.session.runner;
+    const multi = Boolean(message.multi);
+    const kind = message.type === 'confirm' ? 'help-options-confirm' : message.type === 'menu' ? 'help-options-menu' : 'help-options-ask';
+    const group = create('div', { className: `help-options help-options-act ${kind}`, role: 'group', 'aria-label': 'Opciones' });
+    const chosen = new Set();
+    const buttons = (message.options || []).map(option => {
+      const button = create('button', {
+        className: `help-option help-option-act${option.primary ? ' help-option-primary' : ''}${option.skip ? ' help-option-skip' : ''}`,
+        type: 'button', 'data-repeatable': 'true',
+        'aria-label': `Opción ${option.key}: ${option.label}${option.hint ? `. ${option.hint}` : ''}`,
+        ...(multi ? { 'aria-pressed': 'false' } : {}),
+        onClick: () => {
+          if (!live || !runner || this.busy) return;
+          if (multi) {
+            if (chosen.has(option)) chosen.delete(option); else chosen.add(option);
+            button.setAttribute('aria-pressed', String(chosen.has(option)));
+            if (done) done.disabled = !chosen.size;
+            return;
+          }
+          this.pushMessage({ from: 'user', text: option.label });
+          runner.pick(option);
+        }
+      }, [
+        create('span', { className: 'help-option-key', textContent: option.key }),
+        create('span', { className: 'help-option-body' }, [
+          create('span', { className: 'help-option-label', textContent: option.label }),
+          ...(option.hint ? [create('span', { className: 'help-option-hint', textContent: option.hint })] : [])
+        ])
+      ]);
+      return button;
+    });
+    buttons.forEach(button => group.appendChild(button));
+    let done = null;
+    if (multi) {
+      done = create('button', {
+        className: 'help-option help-option-act help-option-primary help-option-done', type: 'button', 'data-repeatable': 'true', disabled: true,
+        onClick: () => {
+          if (!live || !runner || this.busy || !chosen.size) return;
+          const picked = (message.options || []).filter(option => chosen.has(option));
+          this.pushMessage({ from: 'user', text: picked.map(option => option.label).join(', ') });
+          runner.pickMany(picked.map(option => option.value), picked.map(option => option.label));
+        }
+      }, [create('span', { className: 'help-option-body' }, [create('span', { className: 'help-option-label', textContent: 'Continuar con lo elegido' })])]);
+      group.appendChild(done);
+    }
+    return group;
+  },
+
   messageNode(message) {
+    if (message.act && message.from === 'bot') return this.actionNode(message);
     const isUser = message.from === 'user';
     const bubble = create('div', { className: `help-msg ${isUser ? 'help-msg-user' : 'help-msg-bot'}` });
     if (isUser || !message.type || message.type === 'text') {
@@ -396,6 +654,20 @@ const HelpAssistant = {
   },
 
   // ───────────── Layout and size ─────────────
+
+  // While the window is open, dialogs of the app make room for it (beside it on wide screens, above it on phones),
+  // so the person sees the form the assistant is filling.
+  dock(on) {
+    if (typeof document === 'undefined' || !document.body || !document.body.classList) return;
+    const active = Boolean(on) && Boolean(this.session && this.session.runner);
+    document.body.classList.toggle('help-docked', active && !this.isPhone());
+    document.body.classList.toggle('help-docked-phone', active && this.isPhone());
+    if (this.root) this.root.classList.toggle('help-sheet', active && this.isPhone());
+    if (active && document.documentElement && document.documentElement.style && this.root) {
+      const width = this.root.offsetWidth || this.loadSize().width;
+      document.documentElement.style.setProperty('--help-dock', width + 'px');
+    }
+  },
 
   isWide() {
     const width = this.root && this.root.offsetWidth ? this.root.offsetWidth : this.loadSize().width;
@@ -442,6 +714,7 @@ const HelpAssistant = {
     this.root.style.setProperty('--help-width', `${size.width}px`);
     this.root.style.setProperty('--help-height', `${size.height}px`);
     this.renderLayout();
+    if (!this.root.hidden) this.dock(true);
   },
 
   currentSize() {

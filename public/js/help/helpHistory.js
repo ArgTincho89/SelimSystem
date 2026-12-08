@@ -37,6 +37,8 @@ const HelpHistory = {
   // One plain-text line per bot message: menus list their options, leaves their numbered steps and tip.
   flattenText(message) {
     if (!message) return '';
+    // Messages of the action assistant carry their own plain-text version.
+    if (message.from !== 'user' && typeof message.plain === 'string' && message.plain) return message.plain;
     if (message.from === 'user' || !message.type || message.type === 'text') return String(message.text || '');
     const lines = [];
     if (message.title && message.nodeId !== 'root') lines.push(message.title);
