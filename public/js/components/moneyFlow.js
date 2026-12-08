@@ -62,6 +62,7 @@ const MoneyFlow = {
       <div class="money-flow-title">
         <h2>Flujo del mes</h2>
         <p class="money-flow-caption"></p>
+        <div class="money-flow-currency" role="group" aria-label="Moneda del gráfico" hidden></div>
       </div>
       <dl class="money-flow-totals">
         <div class="money-flow-total" data-tone="income"><dt>Ingresos</dt><dd data-flow-total="income"></dd></div>
@@ -120,6 +121,28 @@ const MoneyFlow = {
     return root;
   },
 
+  // One button per currency with movements in the month; hidden when there is only one.
+  renderCurrencies(root, state, currencies, selected) {
+    const group = root.querySelector('.money-flow-currency');
+    if (!group) return;
+    const list = Array.isArray(currencies) ? currencies : [];
+    group.replaceChildren();
+    group.hidden = list.length < 2;
+    if (group.hidden) return;
+    list.forEach(code => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'money-flow-currency-btn';
+      button.textContent = code;
+      button.setAttribute('aria-pressed', String(code === selected));
+      button.setAttribute('aria-label', `Ver el flujo en ${code}`);
+      button.addEventListener('click', () => {
+        if (code !== selected && state.options.onCurrency) state.options.onCurrency(code);
+      });
+      group.appendChild(button);
+    });
+  },
+
   setHidden(root, hidden) {
     const state = root?.__flow;
     if (!state) return;
@@ -132,6 +155,8 @@ const MoneyFlow = {
     const state = root.__flow;
     if (!state) return;
     if (options.onSelect) state.options.onSelect = options.onSelect;
+    if (options.onCurrency) state.options.onCurrency = options.onCurrency;
+    if (options.currencies !== undefined) this.renderCurrencies(root, state, options.currencies, options.selectedCurrency);
     if (options.hidden !== undefined) state.hidden = Boolean(options.hidden);
     if (options.caption !== undefined) root.querySelector('.money-flow-caption').textContent = options.caption;
     const previousTotals = { ...state.totals };
