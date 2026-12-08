@@ -42,7 +42,7 @@ describe('Modal back button', () => {
     Modal.show('Alquiler', 'x');
     Modal.push('Período', 'y');
     const [back] = backButtons(elements);
-    expect(back.props.textContent).toBe('← Atrás');
+    expect(back.props.innerHTML).toContain('<span>Atrás</span>');
     back.props.onClick();
     expect(Modal.layers).toHaveLength(1);
   });

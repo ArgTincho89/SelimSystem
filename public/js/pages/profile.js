@@ -131,8 +131,14 @@ const ProfilePage = {
     emailRow.appendChild(create('span', { className: 'profile-info-value', textContent: user.email }));
     infoSection.appendChild(emailRow);
 
-    content.appendChild(infoSection);
+    // Identity card: avatar, photo actions and account data side by side.
+    avatarSection.classList.add('profile-identity-media');
+    infoSection.classList.add('profile-identity-data');
+    content.appendChild(create('section', { className: 'profile-identity' }, [avatarSection, infoSection]));
+    // The sidebar already switches the theme on desktop; phones keep this section (compact).
     content.appendChild(this.renderAppearanceSection());
+    const actionList = create('nav', { className: 'profile-actions', 'aria-label': 'Opciones de la cuenta' });
+    content.appendChild(actionList);
 
     const logsBtn = create('button', {
       className: 'btn btn-ghost btn-full',
@@ -141,7 +147,7 @@ const ProfilePage = {
       style: { marginBottom: '12px' }
     });
     on(logsBtn, 'click', () => Router.navigate('/logs'));
-    content.appendChild(logsBtn);
+    actionList.appendChild(logsBtn);
 
     const accountActionsBtn = create('button', {
       className: 'btn btn-ghost btn-full',
@@ -149,7 +155,7 @@ const ProfilePage = {
       style: { marginBottom: '12px' }
     });
     on(accountActionsBtn, 'click', () => this.showAccountActionsModal());
-    content.appendChild(accountActionsBtn);
+    actionList.appendChild(accountActionsBtn);
 
     const logoutBtn = create('button', {
       className: 'btn btn-danger btn-full',
@@ -165,8 +171,7 @@ const ProfilePage = {
         showToast(err.message, 'error');
       }
     });
-    content.appendChild(logoutBtn);
-
+    actionList.appendChild(logoutBtn);
   },
 
   showAccountActionsModal() {

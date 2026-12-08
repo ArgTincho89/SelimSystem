@@ -334,6 +334,7 @@ const LoginPage = {
         </div>
       </div>
     `;
+    this.decorate(content, 'La información es poder, sobre todo en tus finanzas.');
 
     $$('[data-experience]').forEach(option => {
       on(option, 'click', () => {
@@ -441,6 +442,23 @@ const LoginPage = {
     });
   },
 
+  // Presentation only: places the untouched login card next to the brand panel.
+  // The continuous line echoes the logo's single stroke and is drawn once on load.
+  decorate(content, tagline) {
+    const page = content.querySelector('.login-page');
+    const card = page && page.querySelector('.login-card');
+    if (!card) return;
+    const shell = create('div', { className: 'login-shell' });
+    const brand = create('div', { className: 'login-brand' }, [
+      create('span', { className: 'login-brand-mark', 'aria-hidden': 'true' }),
+      create('h1', { textContent: 'SelimSystem' }),
+      create('p', { textContent: tagline })
+    ]);
+    brand.insertAdjacentHTML('beforeend', '<svg class="login-thread" viewBox="0 0 440 64" preserveAspectRatio="none" aria-hidden="true"><path d="M2 44 C 60 44, 70 14, 120 14 S 180 52, 236 40 S 300 6, 350 22 S 410 50, 438 30"/></svg>');
+    page.insertBefore(shell, card);
+    shell.append(brand, card);
+  },
+
   renderReset(params) {
     const content = $('#page-content');
     const navbar = $('#navbar');
@@ -463,6 +481,7 @@ const LoginPage = {
         </div>
       </div>
     `;
+    this.decorate(content, 'Elegí una contraseña nueva para tu cuenta.');
 
     on($('#reset-form'), 'submit', async (e) => {
       e.preventDefault();

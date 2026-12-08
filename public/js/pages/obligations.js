@@ -75,7 +75,7 @@ const ObligationsPage = {
 
     const overdueAlerts = this.alerts.filter(item => item.status === 'overdue').length;
     const upcomingAlerts = this.alerts.length - overdueAlerts;
-    if (this.alerts.length) content.appendChild(create('div', { className: 'card', style: { marginBottom: '12px', borderLeft: `4px solid ${overdueAlerts ? 'var(--danger)' : 'var(--accent)'}` }, textContent: `Avisos: ${overdueAlerts} vencidas · ${upcomingAlerts} próximas a vencer` }));
+    if (this.alerts.length) content.appendChild(create('div', { className: 'card obligation-alert-summary', dataset: { tone: overdueAlerts ? 'overdue' : 'upcoming' }, textContent: `Avisos: ${overdueAlerts} vencidas · ${upcomingAlerts} próximas a vencer` }));
 
     const form = create('form', { className: 'card filter-form', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '16px', alignItems: 'end' } });
     const asset = this.filterSelect('Bien', [['', 'Todos los bienes'], ...this.assets.map(item => [item.id, item.name])], filters.assetId || '');
@@ -168,11 +168,11 @@ const ObligationsPage = {
       this.labelValue('Monto estimado', amount),
       this.labelValue('Frecuencia', item.recurrenceFrequency ? this.frequencyLabel(item.recurrenceFrequency) : 'Única vez')
     ].filter(Boolean);
-    const details = create('div', { style: { display: 'grid', gap: '2px' } }, [
-      create('h3', { textContent: item.title, style: { marginBottom: '4px' } }),
-      ...lines
+    const details = create('div', { className: 'obligation-details' }, [
+      create('h3', { className: 'obligation-title', textContent: item.title }),
+      create('div', { className: 'obligation-facts' }, lines)
     ]);
-    const card = create('article', { className: 'card', style: { display: 'grid', gap: '10px' }, dataset: { obligationId: item.id } }, [details]);
+    const card = create('article', { className: 'card obligation-card', style: { display: 'grid', gap: '10px' }, dataset: { obligationId: item.id } }, [details]);
     const occurrences = this.selectOccurrences(item.occurrences);
     if (occurrences.length) {
       const table = create('div', { style: { display: 'grid', gap: '6px' } });

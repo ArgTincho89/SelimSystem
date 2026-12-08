@@ -78,8 +78,15 @@ const AssetsPage = {
         className: 'asset-drag-handle', type: 'button', textContent: '⋮⋮',
         title: 'Arrastrá para reordenar', 'aria-label': `Reordenar ${asset.name} (flechas arriba y abajo)`
       });
-      const details = create('div', { className: 'asset-card-main' }, [handle, create('div', {}, [create('strong', { textContent: asset.name }), ...this.assetCardLines(asset)])]);
-      const actions = create('div', { style: { display: 'flex', gap: '8px' } }, [
+      const glyph = create('span', {
+        className: `asset-card-glyph asset-card-glyph-${asset.type === 'immovable' ? 'immovable' : 'movable'}`,
+        'aria-hidden': 'true',
+        innerHTML: asset.type === 'immovable'
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20.5h17M5.5 20.5V9l6.5-4.5L18.5 9v11.5M10 20.5v-5h4v5"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 15.5V12l2-4.5h11l2 4.5v3.5M3.5 15.5h17v2.5h-17zM6.5 18v1.5M17.5 18v1.5M7.5 13h.01M16.5 13h.01"/></svg>'
+      });
+      const details = create('div', { className: 'asset-card-main' }, [handle, glyph, create('div', { className: 'asset-card-text' }, [create('strong', { className: 'asset-card-name', textContent: asset.name }), ...this.assetCardLines(asset)])]);
+      const actions = create('div', { className: 'asset-card-actions', style: { display: 'flex', gap: '8px' } }, [
         create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Ver', onClick: async () => { try { this.showAssetModal(await API.assets.get(asset.id), { readOnly: true }); } catch (error) { showToast(error.message, 'error'); } } }),
         create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Ver historial', onClick: () => this.showHistory(asset.id) }),
         create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Ficha', onClick: () => this.showDetails(asset.id) }),
