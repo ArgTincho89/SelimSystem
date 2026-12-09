@@ -978,7 +978,8 @@ const AssistantFlows = (() => {
   flow({
     id: 'tx.delete', group: 'fix', final: true, title: 'Borrar un movimiento mal cargado',
     hint: 'Un gasto o ingreso que no corresponde',
-    keywords: ['borrar movimiento', 'eliminar gasto', 'eliminar ingreso', 'borrar gasto', 'cargue mal'],
+    saveLabel: 'Sí, eliminar', busyLabel: 'Eliminando…', failLabel: 'No se pudo eliminar', deletes: true,
+    keywords: ['borrar movimiento', 'eliminar gasto', 'eliminar ingreso', 'borrar gasto', 'cargue mal', 'eliminar movimiento', 'borrar ingreso', 'eliminar reembolso', 'quitar gasto', 'quitar movimiento'],
     intro: 'Vamos a borrar un movimiento cargado por error. Los cobros de alquiler y los pagos de cuentas no se borran acá: se deshacen con sus propias opciones.',
     start: async () => D.go('/home'),
     steps: ctx => [{
@@ -1003,7 +1004,8 @@ const AssistantFlows = (() => {
     }],
     summary: ctx => ({ title: 'Voy a borrar este movimiento', lines: [ctx.labels.tx] }),
     finalNote: 'Un movimiento borrado no se puede recuperar: habría que cargarlo de nuevo.',
-    commit: async () => { const dialog = D.top(); await D.click($$('.modal-footer button', dialog).find(item => item.textContent.trim() === 'Eliminar')); return { dialog }; },
+    // The real "Eliminar" asks its own confirmation: the person already confirmed here, so it is answered for them.
+    commit: async () => { const dialog = D.top(); await pressDelete(dialog.querySelector('[data-transaction-delete]') || $$('.modal-footer button', dialog).find(item => item.textContent.trim() === 'Eliminar')); return { dialog }; },
     success: () => 'Listo: borré el movimiento.'
   });
 
@@ -1333,6 +1335,350 @@ const AssistantFlows = (() => {
     success: () => 'Listo: la cuota quedó confirmada.'
   });
 
+  // ── Eliminar: every object the screens let you delete ──
+  // Each case lists only what can be deleted (when the app can know it beforehand), marks it on the real screen,
+  // explains what is deleted and that it cannot be undone, and then presses the real "Eliminar" of the screen. That
+  // button now asks its own confirmation: the person already said "Sí, eliminar" in the conversation, so the
+  // assistant answers that dialog for them (never asks twice). The server rules still apply: when it refuses (for
+  // example, a record still in use), the reason is shown and nothing changes.
+
+  // Presses a real "Eliminar" and then the "Sí, eliminar" of the confirmation it opens on top.
+  async function pressDelete(button) {
+    if (!button) throw new Error('No encontré el botón «Eliminar» en la pantalla.');
+    const below = D.top();
+    await D.click(button);
+    const confirm = await D.until(() => {
+      const top = D.top();
+      return top && top !== below ? top.querySelector('[data-confirm-action]') : null;
+    }, 8000, 'No se abrió la confirmación de la app.');
+    await D.sleep(D.reduced() ? 0 : 300);
+    await D.click(confirm);
+  }
+
+  const DELETE_COMMON = {
+    saveLabel: 'Sí, eliminar',
+    busyLabel: 'Eliminando…',
+    failLabel: 'No se pudo eliminar',
+    final: true,
+    deletes: true
+  };
+  const deleteKeywords = nouns => nouns.flatMap(noun => ['eliminar', 'borrar', 'quitar', 'dar de baja'].map(verb => `${verb} ${noun}`));
+
+  async function focusIn(selector, timeout = 6000) {
+    const el = await D.until(() => $(selector), timeout).catch(() => null);
+    D.focus(el);
+    return el;
+  }
+
+  // Ids used somewhere the server checks before deleting a person or organization (what the app can see from here).
+  async function entityIdsInUse(ctx) {
+    return cached(ctx, 'entitiesInUse', async () => {
+      const [accountList, assetList, obligationList] = await Promise.all([
+        API.accounts.list().catch(() => []), assets(ctx).catch(() => []), API.obligations.list().catch(() => [])
+      ]);
+      const used = new Set();
+      accountList.forEach(item => item.ownerId && used.add(item.ownerId));
+      assetList.forEach(item => (item.owners || []).forEach(owner => owner && owner.id && used.add(owner.id)));
+      obligationList.forEach(item => [item.providerEntityId, item.responsibleEntityId, item.responsibleThirdEntityId].forEach(id => id && used.add(id)));
+      return used;
+    });
+  }
+
+  const ROLE_NOUNS = { tenant: 'inquilino', owner: 'titular', provider: 'proveedor' };
+  const ROLE_PLURALS = { tenant: 'inquilinos', owner: 'titulares', provider: 'proveedores' };
+  // Minor units → amount (same rule as Configuración › Cuentas when it is loaded).
+  const fromMinor = (minor, currency) => (typeof ledgerAmount === 'function' ? ledgerAmount(minor, currency) : Number(minor) / 100);
+
+  const entityDeleteFlow = (role, section, article, keywords) => flow({
+    ...DELETE_COMMON,
+    id: `entity.${role}.delete`, group: 'setup', title: `Eliminar ${article} ${ROLE_NOUNS[role]}`,
+    hint: role === 'provider' ? 'Una persona u organización que ya no te cobra' : `Un ${ROLE_NOUNS[role]} cargado de más o por error`,
+    keywords,
+    intro: `Vamos a eliminar ${article} ${ROLE_NOUNS[role]}. Solo te muestro los que se pueden eliminar: si figura en cuentas, bienes, alquileres, obligaciones o documentos, primero hay que quitarlo de ahí.`,
+    start: async () => D.go(`/settings?section=${section}`),
+    steps: ctx => [{
+      key: 'entity', type: 'choose', ask: `¿A qué ${ROLE_NOUNS[role]} elimino?`,
+      why: 'Queda marcado en la pantalla. Se elimina el registro completo (con todos sus roles).',
+      options: async () => {
+        const [list, used] = await Promise.all([owners(ctx), entityIdsInUse(ctx)]);
+        return list.filter(item => (item.roles || ['owner']).includes(role) && !used.has(item.id))
+          .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+          .map(item => ({ value: item.id, label: item.name, hint: (item.roles || ['owner']).length > 1 ? `También es ${(item.roles || []).filter(r => r !== role).map(r => ROLE_NOUNS[r] || r).join(' y ')}` : '' }));
+      },
+      empty: `No hay ${ROLE_PLURALS[role]} que se puedan eliminar: los que figuran en cuentas, bienes u obligaciones se tienen que quitar de ahí primero.`,
+      apply: async (c, value) => { await D.go(`/settings?section=${section}`); await focusIn(`article[data-entity-id="${CSS.escape(value)}"]`); },
+      label: (value, c) => ((c.cache.owners || []).find(item => item.id === value) || {}).name || ''
+    }],
+    summary: ctx => {
+      const entity = (ctx.cache.owners || []).find(item => item.id === ctx.a.entity) || {};
+      const others = (entity.roles || []).filter(r => r !== role);
+      return {
+        title: `Voy a eliminar este ${ROLE_NOUNS[role]}`,
+        lines: [`${ROLE_NOUNS[role][0].toUpperCase()}${ROLE_NOUNS[role].slice(1)}: ${ctx.labels.entity}`, ...(others.length ? [`También figura como ${others.map(r => ROLE_NOUNS[r] || r).join(' y ')}: se elimina el registro completo.`] : [])],
+        note: 'Si la app encuentra que todavía está en uso (por ejemplo, en un alquiler o un documento), no lo elimina y te digo por qué.'
+      };
+    },
+    finalNote: 'Eliminar un registro no se puede deshacer: si te equivocás, hay que volver a cargarlo.',
+    commit: async ctx => {
+      const card = await focusIn(`article[data-entity-id="${CSS.escape(ctx.a.entity)}"]`);
+      await pressDelete(card && card.querySelector('[data-entity-delete]'));
+      return {};
+    },
+    success: ctx => `Listo: eliminé a «${ctx.labels.entity}».`
+  });
+  entityDeleteFlow('tenant', 'tenants', 'un', deleteKeywords(['inquilino', 'inquilina']));
+  entityDeleteFlow('owner', 'owners', 'un', deleteKeywords(['titular', 'dueño', 'propietario']));
+  entityDeleteFlow('provider', 'providers', 'un', deleteKeywords(['proveedor', 'empresa', 'organizacion', 'persona']));
+
+  flow({
+    ...DELETE_COMMON,
+    id: 'asset.delete', group: 'asset', title: 'Eliminar un bien',
+    hint: 'Una propiedad o vehículo cargado por error',
+    keywords: deleteKeywords(['bien', 'propiedad', 'inmueble', 'vehiculo', 'auto', 'departamento', 'casa']),
+    intro: 'Vamos a eliminar un bien. Solo se puede si no tiene movimientos, obligaciones, alquileres, documentos ni notas; si tiene, la app no lo elimina y te digo qué tiene asociado.',
+    start: async () => D.go('/assets'),
+    steps: ctx => [{
+      key: 'asset', type: 'choose', ask: '¿Qué bien elimino?', why: 'Te abro su ficha y marco el botón «Eliminar». Los bienes alquilados o con cuentas a pagar no aparecen.',
+      options: async () => {
+        const [list, obligationList] = await Promise.all([assets(ctx), API.obligations.list().catch(() => [])]);
+        const withObligations = new Set(obligationList.map(item => item.assetId).filter(Boolean));
+        return list.filter(item => !item.activeDeclarationId && !withObligations.has(item.id))
+          .map(item => ({ value: item.id, label: item.name, hint: item.type === 'immovable' ? 'Inmueble' : 'Vehículo' }));
+      },
+      empty: 'No hay bienes que se puedan eliminar: los que tienen alquiler u obligaciones se conservan por su historial.',
+      apply: async (c, value) => {
+        await focusAssetCard(value);
+        AssetsPage.showDetails(value);
+        const dialog = await D.dialog(assetName(c, value) || /.*/, 12000);
+        D.focus(await D.until(() => dialog.querySelector('[data-asset-delete]'), 8000).catch(() => null));
+      },
+      label: (value, c) => assetName(c, value)
+    }],
+    summary: ctx => ({ title: 'Voy a eliminar este bien', lines: [`Bien: ${ctx.labels.asset}`], note: 'Se borra junto con sus titulares y su historial de estados.' }),
+    finalNote: 'Eliminar un bien no se puede deshacer: si te equivocás, hay que volver a cargarlo.',
+    commit: async ctx => {
+      // A previous refusal leaves its explanation open: close it and use the ficha again.
+      if (/^No se puede eliminar/.test(D.title(D.top()))) Modal.hide();
+      let dialog = D.top();
+      let button = dialog && dialog.querySelector('[data-asset-delete]');
+      if (!button) {
+        AssetsPage.showDetails(ctx.a.asset);
+        dialog = await D.dialog(ctx.labels.asset || /.*/, 12000);
+        button = await D.until(() => dialog.querySelector('[data-asset-delete]'), 8000);
+      }
+      await pressDelete(button);
+      return { dialog };
+    },
+    success: ctx => `Listo: eliminé el bien «${ctx.labels.asset}».`
+  });
+
+  // Notes and documents of an asset (its ficha).
+  const recordDeleteFlow = ({ id, title, hint, keywords, noun, list, rowSelector, buttonSelector, label }) => flow({
+    ...DELETE_COMMON,
+    id, group: 'asset', title, hint, keywords,
+    intro: `Vamos a eliminar ${noun} de la ficha de un bien.`,
+    start: async () => D.go('/assets'),
+    steps: ctx => [{
+      key: 'asset', type: 'choose', ask: '¿De qué bien?', why: `Te abro su ficha, donde están ${noun === 'una nota' ? 'las notas' : 'los documentos'}.`,
+      options: async () => (await assets(ctx)).map(item => ({ value: item.id, label: item.name })),
+      apply: async (c, value) => {
+        await focusAssetCard(value);
+        AssetsPage.showDetails(value);
+        await D.dialog(assetName(c, value) || /.*/, 12000);
+      },
+      label: (value, c) => assetName(c, value)
+    }, {
+      key: 'record', type: 'choose', ask: `¿Cuál elimino?`, why: 'Queda marcado en la ficha.',
+      options: async () => (await cached(ctx, `${id}:${ctx.a.asset}`, () => list(ctx.a.asset))).map(item => ({ value: item.id, label: label(item), hint: day(item.date || String(item.uploadedAt || '').slice(0, 10)) })),
+      empty: `Ese bien no tiene ${noun === 'una nota' ? 'notas' : 'documentos'}.`,
+      apply: async (c, value) => focusIn(rowSelector(value), 10000)
+    }],
+    summary: ctx => ({ title: `Voy a eliminar ${noun}`, lines: [`Bien: ${ctx.labels.asset}`, `${noun === 'una nota' ? 'Nota' : 'Documento'}: ${ctx.labels.record}`] }),
+    finalNote: `Eliminar ${noun} no se puede deshacer: si te equivocás, hay que volver a ${noun === 'una nota' ? 'escribirla' : 'subirlo'}.`,
+    commit: async ctx => {
+      const row = await focusIn(rowSelector(ctx.a.record), 10000);
+      await pressDelete(row && row.querySelector(buttonSelector));
+      return {};
+    },
+    success: ctx => `Listo: eliminé ${noun === 'una nota' ? 'la nota' : 'el documento'} «${ctx.labels.record}».`
+  });
+  recordDeleteFlow({
+    id: 'asset.noteDelete', title: 'Eliminar una nota de un bien', hint: 'Una nota que ya no sirve', noun: 'una nota',
+    keywords: deleteKeywords(['nota', 'apunte']),
+    list: assetId => API.wealthNotes.list('asset', assetId),
+    rowSelector: noteId => `article[data-note-id="${CSS.escape(noteId)}"]`, buttonSelector: '[data-delete-note]',
+    label: note => (typeof WealthRecords !== 'undefined' && WealthRecords.noteHeading ? WealthRecords.noteHeading(note) : '') || note.title || String(note.content || '').slice(0, 60) || 'Nota sin título'
+  });
+  recordDeleteFlow({
+    id: 'asset.documentDelete', title: 'Eliminar un documento de un bien', hint: 'Un archivo subido por error', noun: 'un documento',
+    keywords: deleteKeywords(['documento', 'archivo', 'comprobante', 'escritura']),
+    list: assetId => API.documents.list('asset', assetId),
+    rowSelector: docId => `[data-document-id="${CSS.escape(docId)}"]`, buttonSelector: '[data-delete-document]',
+    label: doc => doc.title || doc.fileName || doc.originalName || 'Documento'
+  });
+
+  flow({
+    ...DELETE_COMMON,
+    id: 'rent.delete', group: 'rent', title: 'Eliminar un alquiler terminado',
+    hint: 'Uno declarado por error, sin cobros',
+    keywords: deleteKeywords(['alquiler', 'contrato', 'declaracion']),
+    intro: 'Vamos a eliminar un alquiler ya terminado. Solo se puede si no tiene cobros: si los tiene, primero hay que deshacerlos con «Deshacer un cobro de alquiler». Un alquiler vigente se termina con «Terminar un alquiler».',
+    start: async () => D.go('/assets'),
+    steps: ctx => [{
+      key: 'asset', type: 'choose', ask: '¿De qué propiedad?', why: 'Te muestro los inmuebles que tienen algún alquiler terminado que se puede eliminar.',
+      options: async () => {
+        const list = (await assets(ctx)).filter(item => item.type === 'immovable');
+        const rows = await Promise.all(list.map(item => cached(ctx, `rentals:${item.id}`, () => API.rentals.declarations.summary(item.id).catch(() => []))));
+        return list.map((item, index) => ({ item, count: rows[index].filter(row => row.deletable).length }))
+          .filter(entry => entry.count).map(({ item, count }) => ({ value: item.id, label: item.name, hint: `${count} alquiler${count > 1 ? 'es' : ''} para eliminar` }));
+      },
+      empty: 'No hay alquileres que se puedan eliminar: los vigentes se terminan con «Terminar un alquiler» y los que tienen cobros necesitan deshacerlos primero.',
+      apply: async (c, value) => {
+        const asset = (await assets(c)).find(item => item.id === value);
+        await focusAssetCard(value);
+        RentalModal.showHistory(asset);
+        await D.dialog('Histórico de alquileres', 12000);
+      },
+      label: (value, c) => assetName(c, value)
+    }, {
+      key: 'rental', type: 'choose', ask: '¿Cuál elimino?', why: 'Queda marcado en el histórico de alquileres.',
+      options: async () => (ctx.cache[`rentals:${ctx.a.asset}`] || []).filter(row => row.deletable).map(row => ({
+        value: row.id,
+        label: `${day(row.from)} – ${row.to ? day(row.to) : 'sin fecha de fin'}`,
+        hint: (row.tenants || []).map(item => item.name).join(', ') || 'Sin inquilino'
+      })),
+      apply: async (c, value) => focusIn(`[data-rental-history-row="${CSS.escape(value)}"]`, 10000)
+    }],
+    summary: ctx => ({ title: 'Voy a eliminar este alquiler', lines: [`Propiedad: ${ctx.labels.asset}`, `Período: ${ctx.labels.rental}`], note: 'Se eliminan o desvinculan sus períodos, documentos y notas.' }),
+    finalNote: 'Eliminar un alquiler no se puede deshacer: si te equivocás, hay que declararlo de nuevo.',
+    commit: async ctx => {
+      const row = await focusIn(`[data-rental-history-row="${CSS.escape(ctx.a.rental)}"]`, 10000);
+      await pressDelete(row && $$('button', row).find(item => (item.getAttribute('aria-label') || '').startsWith('Eliminar alquiler')));
+      return {};
+    },
+    success: ctx => `Listo: eliminé el alquiler de ${ctx.labels.asset} (${ctx.labels.rental}).`
+  });
+
+  flow({
+    ...DELETE_COMMON,
+    id: 'obl.delete', group: 'obl', title: 'Eliminar una cuenta a pagar (obligación)',
+    hint: 'Un impuesto o servicio que ya no corresponde',
+    keywords: deleteKeywords(['obligacion', 'impuesto', 'servicio', 'expensas', 'cuenta a pagar']),
+    intro: 'Vamos a eliminar una obligación (un impuesto, servicio o expensa). Los pagos ya hechos se conservan; los vencimientos sin pagar se cancelan.',
+    start: async () => D.go('/obligations'),
+    steps: ctx => [{
+      key: 'obligation', type: 'choose', ask: '¿Qué obligación elimino?', why: 'Queda marcada en la pantalla Obligaciones.',
+      options: async () => {
+        const [list] = await Promise.all([obligations(ctx), assets(ctx)]);
+        return list.map(item => ({ value: item.id, label: item.title, hint: [item.assetId ? assetName(ctx, item.assetId) : 'Sin bien', item.providerName].filter(Boolean).join(' · ') }));
+      },
+      empty: 'No hay obligaciones cargadas.',
+      apply: async (c, value) => {
+        const item = (await obligations(c)).find(entry => entry.id === value);
+        await showObligationsOf(item && item.assetId ? item.assetId : '__none__');
+        await focusObligation(value);
+      }
+    }],
+    summary: ctx => ({ title: 'Voy a eliminar esta obligación', lines: [`Obligación: ${ctx.labels.obligation}`], note: 'Se conserva el historial de pagos. Deja de aparecer en la lista y no genera más avisos.' }),
+    finalNote: 'Eliminar una obligación no se puede deshacer desde el asistente: si te equivocás, hay que volver a cargarla.',
+    commit: async ctx => {
+      const card = await focusObligation(ctx.a.obligation);
+      await pressDelete(card && card.querySelector('[data-obligation-delete]'));
+      return {};
+    },
+    success: ctx => `Listo: eliminé la obligación «${ctx.labels.obligation}».`
+  });
+
+  flow({
+    ...DELETE_COMMON,
+    id: 'account.delete', group: 'setup', title: 'Eliminar una cuenta',
+    hint: 'Una cuenta creada por error, sin movimientos',
+    keywords: deleteKeywords(['cuenta', 'banco', 'billetera', 'caja']),
+    intro: 'Vamos a eliminar una cuenta. Solo se pueden eliminar las que no son la principal, sin sub-cuentas y sin movimientos; las que tienen movimientos se pueden «Archivar» en Configuración › Cuentas.',
+    start: async () => D.go('/settings?section=accounts'),
+    steps: ctx => [{
+      key: 'account', type: 'choose', ask: '¿Qué cuenta elimino?', why: 'Solo te muestro las que se pueden eliminar.',
+      options: async () => {
+        const list = await cached(ctx, 'allAccounts', () => API.accounts.list());
+        const parents = new Set(list.map(item => item.parentId).filter(Boolean));
+        return list.filter(item => !item.primary && !item.hasMovement && !parents.has(item.id))
+          .map(item => ({ value: item.id, label: item.nombre || item.name, hint: [item.currency, item.activo === false ? 'Archivada' : ''].filter(Boolean).join(' · ') }));
+      },
+      empty: 'No hay cuentas que se puedan eliminar: la principal y las que tienen movimientos se conservan (se pueden «Archivar»).',
+      apply: async (c, value) => { await D.go('/settings?section=accounts'); await focusIn(`article[data-account-id="${CSS.escape(value)}"]`, 8000); }
+    }],
+    summary: ctx => ({ title: 'Voy a eliminar esta cuenta', lines: [`Cuenta: ${ctx.labels.account}`] }),
+    finalNote: 'Eliminar una cuenta no se puede deshacer: si te equivocás, hay que volver a crearla.',
+    commit: async ctx => {
+      const card = await focusIn(`article[data-account-id="${CSS.escape(ctx.a.account)}"]`, 8000);
+      await pressDelete(card && card.querySelector('[data-account-delete]'));
+      return {};
+    },
+    success: ctx => `Listo: eliminé la cuenta «${ctx.labels.account}».`
+  });
+
+  flow({
+    ...DELETE_COMMON,
+    id: 'transfer.delete', group: 'tx', title: 'Eliminar una transferencia entre cuentas',
+    hint: 'Un pase de plata cargado por error',
+    keywords: deleteKeywords(['transferencia', 'pase de plata', 'conversion']),
+    intro: 'Vamos a eliminar una transferencia entre cuentas. Los saldos de las dos cuentas se recalculan.',
+    start: async () => D.go('/settings?section=accounts'),
+    steps: ctx => [{
+      key: 'transfer', type: 'choose', ask: '¿Qué transferencia elimino?', why: 'Te muestro las 30 más recientes. Queda marcada en Configuración › Cuentas.',
+      options: async () => {
+        const [list, accountList] = await Promise.all([API.transfers.list(), cached(ctx, 'allAccounts', () => API.accounts.list())]);
+        const name = id => ((accountList.find(item => item.id === id) || {}).nombre) || 'Cuenta archivada';
+        return list.slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).slice(0, 30)
+          .map(item => ({ value: item.id, label: `${name(item.fromAccountId)} → ${name(item.toAccountId)} · ${day(item.fecha)} · ${money(fromMinor(item.sentMinor, item.fromCurrency), item.fromCurrency)}`, hint: item.status === 'scheduled' ? 'Programada' : '' }));
+      },
+      empty: 'No hay transferencias cargadas.',
+      apply: async (c, value) => {
+        await D.go('/settings?section=accounts');
+        const button = await D.until(() => $(`[data-transfer-delete="${CSS.escape(value)}"]`), 10000).catch(() => null);
+        D.focus(button && button.closest('article'));
+      }
+    }],
+    summary: ctx => ({ title: 'Voy a eliminar esta transferencia', lines: [`Transferencia: ${ctx.labels.transfer}`], note: 'Los saldos de las dos cuentas se recalculan.' }),
+    finalNote: 'Eliminar una transferencia no se puede deshacer: si te equivocás, hay que volver a cargarla.',
+    commit: async ctx => {
+      const button = await D.until(() => $(`[data-transfer-delete="${CSS.escape(ctx.a.transfer)}"]`), 10000).catch(() => null);
+      await pressDelete(button);
+      return {};
+    },
+    success: ctx => `Listo: eliminé la transferencia ${ctx.labels.transfer}.`
+  });
+
+  flow({
+    ...DELETE_COMMON,
+    id: 'category.delete', group: 'setup', title: 'Eliminar una categoría',
+    hint: 'Una categoría que no se usa',
+    keywords: deleteKeywords(['categoria', 'subcategoria', 'rubro']),
+    intro: 'Vamos a eliminar una categoría de gastos. Si ya tiene movimientos cargados, la app no la elimina y te aviso.',
+    start: async () => D.go('/settings?section=categories'),
+    steps: ctx => [{
+      key: 'category', type: 'choose', ask: '¿Qué categoría elimino?', why: 'Queda marcada en Configuración › Categorías.',
+      options: async () => {
+        const list = await cached(ctx, 'categories', () => API.categories.list());
+        const names = Object.fromEntries(list.map(item => [item.id, item.nombre]));
+        return list.map(item => ({ value: item.id, label: item.nombre, hint: item.parentId ? `Dentro de ${names[item.parentId] || 'otra categoría'}` : '' }));
+      },
+      empty: 'No hay categorías cargadas.',
+      apply: async (c, value) => { await D.go('/settings?section=categories'); await focusIn(`li[data-category-id="${CSS.escape(value)}"]`, 8000); }
+    }],
+    summary: ctx => ({ title: 'Voy a eliminar esta categoría', lines: [`Categoría: ${ctx.labels.category}`] }),
+    finalNote: 'Eliminar una categoría no se puede deshacer: si te equivocás, hay que volver a crearla.',
+    commit: async ctx => {
+      const item = await focusIn(`li[data-category-id="${CSS.escape(ctx.a.category)}"]`, 8000);
+      await pressDelete(item && item.querySelector('[data-category-delete]'));
+      return {};
+    },
+    success: ctx => `Listo: eliminé la categoría «${ctx.labels.category}».`
+  });
+
+  const DELETE_FLOWS = ['entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'asset.delete', 'rent.delete', 'obl.delete',
+    'account.delete', 'category.delete', 'tx.delete', 'transfer.delete', 'asset.noteDelete', 'asset.documentDelete'];
+
   // ───────────── Menus ─────────────
 
   const MENUS = {
@@ -1350,12 +1696,13 @@ const AssistantFlows = (() => {
         { label: 'Aprender cómo se hace algo', hint: 'El manual paso a paso', manual: true }
       ]
     },
-    rent: { title: 'Alquileres e inquilinos', text: '¿Qué querés hacer con los alquileres?', flows: ['rent.collect', 'rent.declare', 'rent.adjust', 'rent.end', 'rent.view', 'obl.resolve', 'entity.tenant'] },
-    obl: { title: 'Impuestos, servicios y expensas', text: '¿Qué necesitás?', flows: ['obl.pay', 'obl.resolve', 'obl.create', 'obl.view', 'obl.revert', 'obl.cancel'] },
-    tx: { title: 'Plata que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.delete'] },
-    asset: { title: 'Propiedades y vehículos', text: '¿Qué querés hacer?', flows: ['asset.view', 'asset.history', 'asset.create', 'asset.note', 'rent.declare'] },
-    setup: { title: 'Personas, cuentas y categorías', text: '¿Qué querés agregar?', flows: ['entity.tenant', 'entity.owner', 'entity.provider', 'account.create', 'category.create'] },
-    fix: { title: 'Corregir algo que salió mal', text: '¿Qué salió mal? Si fue lo último que hice yo, también podés tocar «Deshacer última acción».', flows: ['obl.revert', 'obl.void', 'rent.undoCollection', 'tx.delete', 'obl.cancel', 'logs.view'] }
+    rent: { title: 'Alquileres e inquilinos', text: '¿Qué querés hacer con los alquileres?', flows: ['rent.collect', 'rent.declare', 'rent.adjust', 'rent.end', 'rent.view', 'obl.resolve', 'entity.tenant', 'rent.delete', 'entity.tenant.delete'] },
+    obl: { title: 'Impuestos, servicios y expensas', text: '¿Qué necesitás?', flows: ['obl.pay', 'obl.resolve', 'obl.create', 'obl.view', 'obl.revert', 'obl.cancel', 'obl.delete'] },
+    tx: { title: 'Plata que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.delete', 'transfer.delete'] },
+    asset: { title: 'Propiedades y vehículos', text: '¿Qué querés hacer?', flows: ['asset.view', 'asset.history', 'asset.create', 'asset.note', 'rent.declare', 'asset.delete', 'asset.noteDelete', 'asset.documentDelete'] },
+    setup: { title: 'Personas, cuentas y categorías', text: '¿Qué querés agregar o eliminar?', flows: ['entity.tenant', 'entity.owner', 'entity.provider', 'account.create', 'category.create', 'entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'account.delete', 'category.delete'] },
+    fix: { title: 'Corregir algo que salió mal', text: '¿Qué salió mal? Si fue lo último que hice yo, también podés tocar «Deshacer última acción».', flows: ['obl.revert', 'obl.void', 'rent.undoCollection', 'tx.delete', 'obl.cancel', { menu: 'del', label: 'Eliminar algo', hint: 'Inquilino, titular, proveedor, bien, cuenta, categoría…' }, 'logs.view'] },
+    del: { title: 'Eliminar algo', text: '¿Qué querés eliminar? Antes de eliminar te muestro qué es y te pido que confirmes.', flows: DELETE_FLOWS }
   };
 
   flow({
@@ -1401,15 +1748,21 @@ const AssistantFlows = (() => {
     const query = normalize(text);
     if (query.length < 3) return [];
     const words = query.split(' ').filter(word => word.length > 2);
+    // "eliminar / borrar / quitar / dar de baja": the delete cases that already match go first.
+    const deleteIntent = words.some(word => /^(elimin|borr|quit)/.test(word)) || query.includes('dar de baja');
     return FLOWS.filter(item => !item.hidden).map(item => {
       let score = 0;
       (item.keywords || []).forEach(keyword => {
         const key = normalize(keyword);
         if (query.includes(key)) score += 3 + key.split(' ').length;
-        else if (key.split(' ').every(part => words.some(word => word.startsWith(part.slice(0, 4))))) score += 2;
+        else {
+          const parts = key.split(' ').filter(part => part.length > 2);
+          if (parts.length && parts.every(part => words.some(word => word.startsWith(part.slice(0, 4))))) score += 2;
+        }
       });
       const title = normalize(item.title);
       words.forEach(word => { if (title.includes(word)) score += 1; });
+      if (deleteIntent && item.deletes && score >= 2) score += 8;
       return { flow: item, score };
     }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score).slice(0, 5).map(item => item.flow);
   }
