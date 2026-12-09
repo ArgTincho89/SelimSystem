@@ -76,6 +76,8 @@ const Modal = {
     ]);
 
     modal.appendChild(header);
+    // Marks the pinned header once the content scrolls under it.
+    if (!panel && typeof modal.addEventListener === 'function') modal.addEventListener('scroll', () => header.classList.toggle('is-stuck', modal.scrollTop > 2), { passive: true });
 
     // Panel layout: the header element stays visible while only the body scrolls.
     let bodyHost = modal;
