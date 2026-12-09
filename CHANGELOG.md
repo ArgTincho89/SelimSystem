@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.25.0] - 2026-12-09
+
+### Changed
+- **Nueva pantalla de ingreso**: hilos de luz —los mismos del Flujo del mes— cruzan la pantalla llevando dinero hasta el logo, que brilla cada vez que llega un aporte, y siguen hacia el formulario de ingreso. Se mueven suavemente con el cursor, se adaptan al tema claro u oscuro y al celular, y quedan quietos si el dispositivo pide reducir el movimiento. El formulario y su funcionamiento no cambian.
+
 ## [1.24.0] - 2026-12-09
 
 ### Added

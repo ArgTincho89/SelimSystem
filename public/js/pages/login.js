@@ -454,9 +454,11 @@ const LoginPage = {
       create('h1', { textContent: 'SelimSystem' }),
       create('p', { textContent: tagline })
     ]);
-    brand.insertAdjacentHTML('beforeend', '<svg class="login-thread" viewBox="0 0 440 64" preserveAspectRatio="none" aria-hidden="true"><path d="M2 44 C 60 44, 70 14, 120 14 S 180 52, 236 40 S 300 6, 350 22 S 410 50, 438 30"/></svg>');
     page.insertBefore(shell, card);
     shell.append(brand, card);
+    // Animated backdrop (money threads converging into the mark). It removes itself when the page is replaced.
+    if (this.stopScene) this.stopScene();
+    this.stopScene = typeof LoginScene !== 'undefined' ? LoginScene.mount(page) : null;
   },
 
   renderReset(params) {
