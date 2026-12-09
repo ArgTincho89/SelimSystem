@@ -1,4 +1,4 @@
-const CACHE_NAME = 'selimsystem-v61';
+const CACHE_NAME = 'selimsystem-v62';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

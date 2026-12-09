@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.23.2] - 2026-12-08
+
+### Added
+- **Inicio — selector de moneda en el Flujo del mes**: cuando en el mes hay movimientos en más de una moneda, el gráfico muestra un botón por moneda (por ejemplo **EUR** / **ARS**) para ver el flujo de cada una. La Analítica (distribución de gastos, gastos por categoría y fijo vs variable) sigue la moneda elegida. La elección se recuerda en el dispositivo; si en un mes esa moneda no tiene movimientos, se muestra la moneda de la aplicación o la que tenga movimientos.
+
 ## [1.23.1] - 2026-12-08
 
 ### Fixed

@@ -11,17 +11,23 @@ const HomePage = {
   // "Flujo del mes" hero (components/moneyFlow.js). Its nodes open the same movement detail as the metric cards.
   renderFlow(summary, overview, owners, transactions = [], categories = []) {
     const model = MoneyFlow.model(this.flowSummary(summary, overview, transactions, categories), owners);
-    const others = (overview?.currencies || []).filter(total => total.currency !== model.currency
-      && (Math.abs(total.income || 0) + Math.abs(total.netExpenses || 0)) > 0.005).map(total => total.currency);
-    const caption = others.length
-      ? `Importes en ${model.currency}. Lo registrado en ${others.join(' y ')} se ve en las tarjetas de abajo.`
+    const { available } = this.flowCurrencyChoice(summary, overview);
+    const caption = available.length > 1
+      ? `Importes en ${model.currency}. Elegí otra moneda para ver su flujo.`
       : `Importes en ${model.currency}. Tocá un tramo para ver sus movimientos.`;
-    const flow = MoneyFlow.create(model, {
+    const options = {
       hidden: this.isHidden('home'),
       caption,
+      currencies: available,
+      selectedCurrency: model.currency,
+      onCurrency: code => {
+        try { localStorage.setItem('pate_flow_currency', code); } catch (error) { /* per-device preference only */ }
+        this.render({ month: this.currentMonth });
+      },
       onSelect: kind => this.showEconomicMovements(overview, kind)
-    });
-    flow.__liveData = { model, options: { hidden: this.isHidden('home'), caption, onSelect: kind => this.showEconomicMovements(overview, kind) } };
+    };
+    const flow = MoneyFlow.create(model, options);
+    flow.__liveData = { model, options };
     this.flowRoot = flow;
     return flow;
   },
@@ -31,16 +37,27 @@ const HomePage = {
     return document.querySelector('[data-live-key="money-flow"]') || this.flowRoot;
   },
 
-  // The summary totals only the app currency. When that currency has no movements this month but another one does
-  // (for example, app currency EUR with everything registered in ARS), the flow shows the busiest currency instead,
-  // with its categories rebuilt from the month's movements, so it is never empty while the cards show money.
-  flowSummary(summary, overview, transactions, categories) {
+  // Currencies with movements this month (app currency first) and the one the flow shows: the one the person
+  // picked on this device if it has movements, else the app currency if it has, else the selected one.
+  flowCurrencyChoice(summary, overview) {
     const active = summary?.activeCurrency || 'ARS';
-    if ((Number(summary?.ingresos) || 0) > 0 || (Number(summary?.gastosNetos) || 0) > 0) return summary;
-    const activity = total => Math.max(0, Number(total.income) || 0) + Math.max(0, Number(total.netExpenses) || 0);
-    const busiest = (overview?.currencies || []).filter(total => total.currency !== active && activity(total) > 0.005)
-      .sort((a, b) => activity(b) - activity(a))[0];
-    if (!busiest) return summary;
+    const activity = total => Math.max(0, Number(total.income) || 0) + Math.max(0, Number(total.expenses) || 0) + Math.max(0, Number(total.refunds) || 0);
+    const totals = (overview?.currencies || []).filter(total => total.currency && activity(total) > 0.005)
+      .sort((a, b) => (a.currency === active ? -1 : b.currency === active ? 1 : activity(b) - activity(a)));
+    const available = totals.map(total => total.currency);
+    let stored = null;
+    try { stored = localStorage.getItem('pate_flow_currency'); } catch (error) { stored = null; }
+    const chosen = available.includes(stored) ? stored : (available.includes(active) ? active : (available[0] || active));
+    return { active, chosen, available, totals };
+  },
+
+  // The summary totals only the app currency. For another currency the flow and the analytics use that currency's
+  // overview totals, with categories and fixed/variable rebuilt from the month's movements in its accounts.
+  flowSummary(summary, overview, transactions, categories) {
+    const { active, chosen, totals } = this.flowCurrencyChoice(summary, overview);
+    if (chosen === active) return summary;
+    const selected = totals.find(total => total.currency === chosen);
+    if (!selected) return summary;
     const byId = new Map((categories || []).map(category => [category.id, category]));
     const topOf = id => {
       let category = byId.get(id);
@@ -57,7 +74,7 @@ const HomePage = {
     (transactions || []).forEach(tx => {
       // Same currency the overview totals use: the account one.
       const currency = (this.accountCurrency && this.accountCurrency.get(tx.accountId)) || tx.currencyCode || tx.currency;
-      if (currency !== busiest.currency || tx.isTransfer || tx.status === 'pending' || tx.pendingConfirmation) return;
+      if (currency !== selected.currency || tx.isTransfer || tx.status === 'pending' || tx.pendingConfirmation) return;
       if (tx.tipo !== 'expense' && tx.tipo !== 'refund') return;
       const amount = (tx.tipo === 'refund' ? -1 : 1) * Math.abs(Number(tx.monto) || 0);
       if (tx.tipo === 'expense') {
@@ -74,9 +91,9 @@ const HomePage = {
     const plain = entry => ({ ...entry, children: [...entry.children.values()].filter(child => child.neto > 0).map(plain) });
     return {
       ...summary,
-      activeCurrency: busiest.currency,
-      ingresos: Math.max(0, Number(busiest.income) || 0),
-      gastosNetos: Math.max(0, Number(busiest.netExpenses) || 0),
+      activeCurrency: selected.currency,
+      ingresos: Math.max(0, Number(selected.income) || 0),
+      gastosNetos: Math.max(0, Number(selected.netExpenses) || 0),
       fijos,
       variables,
       porCategoria: [...net.values()].map(plain)
