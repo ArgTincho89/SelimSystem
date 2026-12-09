@@ -61,7 +61,7 @@ const CategoriesPage = {
     const list = create('ul', { className: 'category-list' });
 
     const renderCategory = (cat, depth) => {
-      const li = create('li', { className: 'category-item' });
+      const li = create('li', { className: 'category-item', dataset: { categoryId: cat.id } });
       if (depth > 0) li.classList.add('category-child');
       li.style.paddingLeft = `${16 + depth * 24}px`;
 
@@ -111,7 +111,9 @@ const CategoriesPage = {
       const deleteBtn = create('button', {
         className: 'icon-btn danger',
         innerHTML: '🗑️',
-        title: 'Eliminar'
+        title: 'Eliminar',
+        'aria-label': `Eliminar categoría ${cat.nombre}`,
+        dataset: { categoryDelete: cat.id }
       });
       on(deleteBtn, 'click', () => this.deleteCategory(content, cat));
 
@@ -250,34 +252,22 @@ const CategoriesPage = {
     nameInput.focus();
   },
 
+  // Shared delete confirmation first; the server refuses categories already used by movements.
   async deleteCategory(content, cat) {
-    const footer = create('div', { style: { display: 'flex', gap: '8px' } });
-    footer.appendChild(create('button', {
-      className: 'btn btn-ghost',
-      textContent: 'Cancelar',
-      onClick: () => Modal.hide()
-    }));
-    footer.appendChild(create('button', {
-      className: 'btn btn-danger',
-      textContent: 'Eliminar'
-    }));
-
-    on(footer.lastChild, 'click', async () => {
-      try {
-        await API.categories.delete(cat.id);
-        Modal.hide();
-        showToast('Categoría eliminada');
-        this.reload(content);
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+    const confirmed = await ConfirmDialog.confirmDelete({
+      title: 'Eliminar categoría',
+      message: `Vas a eliminar la categoría «${cat.nombre}». Esta acción no se puede deshacer.\nSi tiene movimientos cargados, la app no la va a dejar eliminar.`
     });
-
-    Modal.show(
-      'Eliminar categoría',
-      create('p', { textContent: `¿Eliminar "${cat.nombre}"?` }),
-      { footer }
-    );
+    if (!confirmed) return false;
+    try {
+      await API.categories.delete(cat.id);
+      showToast('Categoría eliminada');
+      this.reload(content);
+      return true;
+    } catch (err) {
+      showToast(err.message, 'error');
+      return false;
+    }
   },
 
   createColorPicker(selectedColor) {

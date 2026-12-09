@@ -106,6 +106,8 @@ const ProfilePage = {
         style: { color: 'var(--danger)' }
       });
       on(removeAvatarBtn, 'click', async () => {
+        const confirmed = await ConfirmDialog.confirmDelete({ title: 'Eliminar foto', message: 'Vas a eliminar tu foto de perfil. Después podés subir otra cuando quieras.' });
+        if (!confirmed) return;
         try {
           await API.auth.deletePhoto();
           this.render();

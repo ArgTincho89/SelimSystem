@@ -554,7 +554,9 @@ export class HomePage extends BasePage {
 
   async deleteTransaction(titulo: string): Promise<void> {
     await this.openTransactionOptions(titulo);
-    await this.page.locator('.modal-overlay button:has-text("Eliminar")').click();
+    await this.page.locator('.modal-overlay button[data-transaction-delete]').click();
+    // Every delete asks first: confirm with "Sí, eliminar".
+    await this.page.locator('.modal-overlay button[data-confirm-action]').click();
     // Wait for the list to refresh and the item to disappear.
     await this.expectTransactionNotVisible(titulo);
   }

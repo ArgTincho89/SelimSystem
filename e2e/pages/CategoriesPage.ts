@@ -76,7 +76,8 @@ export class CategoriesPage extends BasePage {
     const item = this.page.locator(this.selectors.categoryItem).filter({ hasText: new RegExp(`^${name}`) });
     await item.locator('button[title="Eliminar"]').click();
     await expect(this.modal).toBeVisible();
-    await this.modal.locator('button.btn-danger:has-text("Eliminar")').click();
+    await expect(this.modal).toContainText(`Vas a eliminar la categoría «${name}»`);
+    await this.modal.locator('button[data-confirm-action]').click();
     await this.page.waitForSelector('.modal-overlay', { state: 'hidden', timeout: 10000 });
   }
 

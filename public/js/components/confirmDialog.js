@@ -32,5 +32,15 @@ const ConfirmDialog = {
       ]);
       Modal.push(title, body, { footer, width: '480px', onClose: () => finish(false) });
     });
+  },
+
+  // The question every "Eliminar" asks first: says what is deleted (by name) and what happens, with a red
+  // "Sí, eliminar" and "Cancelar". Resolves true only when the person confirms; cancelling closes only this
+  // dialog (the window below stays open) and nothing is sent.
+  //
+  //   if (!(await ConfirmDialog.confirmDelete({ title, message }))) return;
+  async confirmDelete({ title = 'Eliminar', message = '', confirmLabel = 'Sí, eliminar', details = [] } = {}) {
+    const { confirmed } = await this.open({ title, message, confirmLabel, cancelLabel: 'Cancelar', danger: true, details });
+    return confirmed;
   }
 };

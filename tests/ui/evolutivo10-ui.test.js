@@ -187,8 +187,8 @@ describe('Evolutivo 10 Configuración > Avisos', () => {
     targets: { asset: [{ id: 'a1', name: 'Casa' }, { id: 'a2', name: 'Depto' }], obligation: [{ id: 'o1', name: 'ABL' }], account: [{ id: 'acc', name: 'Banco' }] }
   };
 
-  async function renderPanel(API) {
-    const loaded = loadBrowser(['js/utils/format.js', 'js/pages/settings.js'], ['SettingsPage'], { API });
+  async function renderPanel(API, ConfirmDialog = { confirmDelete: jest.fn(async () => true) }) {
+    const loaded = loadBrowser(['js/utils/format.js', 'js/pages/settings.js'], ['SettingsPage'], { API, ConfirmDialog });
     loaded.context.showToast = jest.fn();
     const { SettingsPage, context } = loaded;
     SettingsPage.settings = { forecastHorizonDays: 30, dailyReview: true };
@@ -244,7 +244,10 @@ describe('Evolutivo 10 Configuración > Avisos', () => {
     expect(API.accounts.updateSettings).toHaveBeenCalledWith({ forecastHorizonDays: 30, dailyReview: true });
     expect(context.showToast).toHaveBeenCalledWith('Preferencias de avisos guardadas');
 
+    // "Eliminar" of an exception asks first (naming it) and only removes it after "Sí, eliminar".
     panel.find(element => element.dataset && element.dataset.alertOverride === 'rent_adjustment_due:asset:a1').find(element => element.tagName === 'BUTTON').click();
+    await flush();
+    expect(context.ConfirmDialog.confirmDelete).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('«Ajustes de alquiler» de Casa') }));
     expect(panel.find(element => element.dataset && element.dataset.alertOverride === 'rent_adjustment_due:asset:a1')).toBeNull();
   });
 
