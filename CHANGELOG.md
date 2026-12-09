@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.26.0] - 2026-12-09
+
+### Changed
+- **Ingreso**: la pantalla de ingreso siempre muestra elegida la experiencia **Escritorio**; se puede cambiar a Móvil antes de entrar.
+- **Animación de entrada**: al iniciar sesión con datos correctos, los hilos de dinero se recogen en el logo, que se ilumina y se expande en una onda de luz antes de abrir la aplicación (algo más de un segundo). Con datos incorrectos no hay animación y el botón sigue disponible. Si el dispositivo pide reducir el movimiento, se entra directamente.
+
 ## [1.25.1] - 2026-12-09
 
 ### Changed
