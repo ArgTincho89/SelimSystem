@@ -1547,8 +1547,6 @@ body.desktop-mode.desktop-home #page-content { gap: 0; }
   font-size: 1.02rem;
 }
 
-.login-thread { width: 100%; max-width: 440px; height: 64px; color: var(--accent); }
-.login-thread path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
 .login-card {
   width: 100%;
@@ -1889,15 +1887,83 @@ body:not(.desktop-mode) .home-stats .stat-value-multi { gap: 2px; font-size: 1re
   mask: url('../img/brand/selim-mark.svg') center / contain no-repeat;
 }
 
-.login-thread path { stroke-dasharray: 600; stroke-dashoffset: 600; animation: threadDraw 1.6s var(--ease-out) 0.2s forwards; }
-@keyframes threadDraw { to { stroke-dashoffset: 0; } }
-@media (prefers-reduced-motion: reduce) { .login-thread path { animation: none; stroke-dashoffset: 0; } }
 
 @media (max-width: 899px) {
   .login-brand { align-items: center; text-align: center; gap: 8px; }
   .login-brand-mark { width: 64px; height: 64px; }
   .login-brand h1 { font-size: 2rem; }
-  .login-thread { display: none; }
+}
+
+/* Login backdrop: luminous money threads (components/loginScene.js) behind the brand and the card. */
+:root {
+  --login-flow-2: #7aa7ff;
+  --login-flow-3: #f0b86e;
+  --login-bg-a: rgba(78, 205, 196, 0.10);
+  --login-bg-b: rgba(122, 167, 255, 0.08);
+}
+:root[data-theme="light"] {
+  --login-flow-2: #3f6fd8;
+  --login-flow-3: #c9822a;
+  --login-bg-a: rgba(18, 128, 120, 0.09);
+  --login-bg-b: rgba(63, 111, 216, 0.07);
+}
+
+.login-page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(60vmax 50vmax at 18% 42%, var(--login-bg-a), transparent 70%),
+    radial-gradient(50vmax 45vmax at 85% 90%, var(--login-bg-b), transparent 70%),
+    var(--bg-primary);
+}
+
+.login-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.login-shell { position: relative; z-index: 1; }
+
+/* The threads converge into the mark: centre the brand in its column so they have room to fan out, and keep
+   a soft halo of the background behind the text so it stays readable over them. */
+.login-brand { align-items: center; text-align: center; }
+.login-brand h1,
+.login-brand p { text-shadow: 0 0 14px var(--bg-primary), 0 0 28px var(--bg-primary); }
+
+.login-brand-mark {
+  filter: drop-shadow(0 0 calc(6px + 22px * var(--login-mark-glow, 0)) color-mix(in srgb, var(--accent) calc(30% + 50% * var(--login-mark-glow, 0)), transparent));
+  animation: loginMarkIn 900ms var(--ease-out) 150ms both;
+}
+
+.login-brand h1 { animation: loginRise 800ms var(--ease-out) 350ms both; }
+.login-brand p { animation: loginRise 800ms var(--ease-out) 500ms both; }
+
+.login-card {
+  background: color-mix(in srgb, var(--bg-secondary) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line-soft));
+  animation: loginCardIn 900ms var(--ease-out) 250ms both;
+}
+
+@keyframes loginMarkIn {
+  from { opacity: 0; transform: scale(0.6) rotate(-8deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes loginRise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes loginCardIn {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-brand-mark, .login-brand h1, .login-brand p, .login-card { animation: none; }
 }
 
 /* Login has no navbar: use the whole viewport in desktop mode. */
