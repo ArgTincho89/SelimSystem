@@ -376,7 +376,7 @@ const AssistantFlows = (() => {
     id: 'rent.collect', group: 'rent', title: 'Cobrar el alquiler de un mes',
     hint: 'Anotar que el inquilino pagó el alquiler',
     keywords: ['cobrar', 'cobre', 'cobro', 'pago el alquiler', 'pagó el alquiler', 'alquiler del mes', 'me pagaron'],
-    intro: 'Vamos a registrar el cobro de un mes de alquiler. Te pregunto la propiedad, el mes y cómo entró la plata. Voy abriendo la ventana del alquiler y completando el cobro en la pantalla.',
+    intro: 'Vamos a registrar el cobro de un mes de alquiler. Te pregunto la propiedad, el mes y cómo entró el dinero. Voy abriendo la ventana del alquiler y completando el cobro en la pantalla.',
     start: async () => D.go('/assets'),
     steps: ctx => {
       const steps = [{
@@ -428,8 +428,8 @@ const AssistantFlows = (() => {
               { options: () => [{ value: amountInput ? MoneyInput.value(amountInput) : null, label: `Todo lo pendiente${pendingMatch ? ` (${pendingMatch[1]})` : ''}` }].filter(item => item.value) }),
             {
               key: `${kind}.account`, type: 'choose',
-              ask: `${L}: ¿a qué cuenta entró la plata?`,
-              why: 'Solo aparecen cuentas de la moneda del alquiler. La plata se suma al saldo de esa cuenta.',
+              ask: `${L}: ¿a qué cuenta entró el dinero?`,
+              why: 'Solo aparecen cuentas de la moneda del alquiler. El dinero se suma al saldo de esa cuenta.',
               options: async () => D.options(inSet(`Cuenta (${L})`)()),
               apply: async (c, value) => D.set(inSet(`Cuenta (${L})`)(), value)
             },
@@ -459,7 +459,7 @@ const AssistantFlows = (() => {
             {
               key: `${kind}.tenantAccount`, type: 'choose',
               when: () => { const box = D.top() && D.top().querySelector(`fieldset[data-rent-line="${kind}"] [data-tenant-account-box]`); return Boolean(box && !box.hidden && box.offsetParent !== null); },
-              ask: `${L}: el inquilino también es titular, ¿de qué cuenta suya salió la plata?`,
+              ask: `${L}: el inquilino también es titular, ¿de qué cuenta suya salió el dinero?`,
               why: 'La app registra también el gasto del inquilino en esa cuenta.',
               options: async () => D.options(inSet(`Cuenta del inquilino (titular) (${L})`)()),
               apply: async (c, value) => D.set(inSet(`Cuenta del inquilino (titular) (${L})`)(), value)
@@ -642,7 +642,7 @@ const AssistantFlows = (() => {
       formDateStep('date', () => D.field(D.top(), 'Fecha de pago'), '¿Qué día pagaste?', 'No puede ser una fecha futura.'),
       {
         key: 'category', type: 'choose', ask: '¿En qué categoría de gasto lo anoto?',
-        why: 'Sirve para ver en qué se va la plata. La primera es la que ya trae la obligación.',
+        why: 'Sirve para ver en qué se va el dinero. La primera es la que ya trae la obligación.',
         options: async () => {
           const select = D.field(D.top(), 'Categoría');
           const list = D.options(select);
@@ -667,7 +667,7 @@ const AssistantFlows = (() => {
     id: 'obl.resolve', group: 'obl', title: 'El inquilino pagó una cuenta',
     hint: 'Registrar el comprobante del inquilino',
     keywords: ['inquilino pago', 'inquilino pagó', 'pagó el inquilino', 'comprobante del inquilino', 'resolver', 'a cargo del inquilino'],
-    intro: 'Vamos a registrar que el inquilino pagó una cuenta que está a su cargo. Esto no mueve plata de tus cuentas: deja constancia del pago.',
+    intro: 'Vamos a registrar que el inquilino pagó una cuenta que está a su cargo. Esto no mueve dinero de tus cuentas: deja constancia del pago.',
     start: async () => D.go('/obligations'),
     steps: ctx => [
       assetStep(ctx, resolvable, 'Te muestro los bienes con cuentas a cargo del inquilino que esperan su comprobante.'),
@@ -758,7 +758,7 @@ const AssistantFlows = (() => {
     id: 'obl.revert', group: 'fix', final: true, title: 'Revertir un pago mal cargado',
     hint: 'Anular un pago de una cuenta',
     keywords: ['revertir', 'pago mal', 'anular pago', 'me equivoque en el pago', 'borrar pago'],
-    intro: 'Vamos a revertir un pago registrado por error: se borra el gasto, la plata vuelve al saldo de la cuenta y el vencimiento queda pendiente otra vez.',
+    intro: 'Vamos a revertir un pago registrado por error: se borra el gasto, el dinero vuelve al saldo de la cuenta y el vencimiento queda pendiente otra vez.',
     start: async () => D.go('/obligations'),
     steps: ctx => [
       assetStep(ctx, withPayments, 'Te muestro los bienes con pagos registrados.'),
@@ -880,7 +880,7 @@ const AssistantFlows = (() => {
     label: (value, c) => (value ? assetName(c, value) : 'Ningún bien')
   });
 
-  const accountStep = (selector = '#transaction-account', ask = '¿De qué cuenta salió la plata?') => formSelectStep('account', selector, ask,
+  const accountStep = (selector = '#transaction-account', ask = '¿De qué cuenta salió el dinero?') => formSelectStep('account', selector, ask,
     'El importe se toma en la moneda de esa cuenta.');
 
   flow({
@@ -906,12 +906,12 @@ const AssistantFlows = (() => {
 
   flow({
     id: 'tx.income', group: 'tx', title: 'Anotar un ingreso',
-    hint: 'Plata que entró (que no es un alquiler)',
-    keywords: ['ingreso', 'entro plata', 'entró plata', 'cobre', 'me pagaron', 'deposito'],
+    hint: 'Dinero que entró (que no es un alquiler)',
+    keywords: ['ingreso', 'entro plata', 'entró plata', 'entro dinero', 'entró dinero', 'cobre', 'me pagaron', 'deposito'],
     intro: 'Vamos a anotar un ingreso. Si es el alquiler de un inmueble, mejor usá «Cobrar el alquiler de un mes», que lo deja vinculado al contrato.',
     start: async () => openTransactionForm('income'),
     steps: ctx => [
-      accountStep('#transaction-account', '¿A qué cuenta entró la plata?'),
+      accountStep('#transaction-account', '¿A qué cuenta entró el dinero?'),
       formMoneyStep('amount', '#transaction-amount', '¿Cuánto entró?', 'Escribí el número, por ejemplo 120000.'),
       formDateStep('date', '#transaction-date', '¿Qué día entró?', 'Por defecto, hoy.'),
       { ...formSelectStep('classification', '#transaction-classification', '¿Se facturó?', 'A = con factura (declarado). B = sin factura. Mixto = una parte y otra.'),
@@ -926,9 +926,9 @@ const AssistantFlows = (() => {
 
   flow({
     id: 'tx.refund', group: 'tx', title: 'Anotar un reembolso',
-    hint: 'Te devolvieron plata de un gasto',
+    hint: 'Te devolvieron dinero de un gasto',
     keywords: ['reembolso', 'devolvieron', 'devolucion', 'reintegro'],
-    intro: 'Un reembolso es plata que te devolvieron de un gasto: no cuenta como ingreso, reduce el gasto de su categoría.',
+    intro: 'Un reembolso es dinero que te devolvieron de un gasto: no cuenta como ingreso, reduce el gasto de su categoría.',
     start: async () => openTransactionForm('refund'),
     steps: ctx => [
       accountStep('#transaction-account', '¿A qué cuenta entró la devolución?'),
@@ -942,13 +942,13 @@ const AssistantFlows = (() => {
   });
 
   flow({
-    id: 'tx.transfer', group: 'tx', title: 'Pasar plata entre cuentas',
+    id: 'tx.transfer', group: 'tx', title: 'Pasar dinero entre cuentas',
     hint: 'Una transferencia o un cambio de moneda',
-    keywords: ['transferencia', 'transferir', 'pasar plata', 'mover plata', 'cambiar dolares', 'compre dolares'],
-    intro: 'Vamos a registrar un paso de plata entre dos cuentas tuyas. No es gasto ni ingreso: solo cambian los saldos.',
+    keywords: ['transferencia', 'transferir', 'pasar plata', 'mover plata', 'pasar dinero', 'mover dinero', 'cambiar dolares', 'compre dolares'],
+    intro: 'Vamos a registrar un traspaso de dinero entre dos cuentas tuyas. No es gasto ni ingreso: solo cambian los saldos.',
     start: async () => openTransactionForm('transfer'),
     steps: ctx => [
-      formSelectStep('from', '#transfer-from', '¿De qué cuenta sale la plata?', 'La cuenta de origen.'),
+      formSelectStep('from', '#transfer-from', '¿De qué cuenta sale el dinero?', 'La cuenta de origen.'),
       { ...formSelectStep('to', '#transfer-to', '¿A qué cuenta va?', 'Tiene que ser otra cuenta.'),
         options: async c => D.options(D.top().querySelector('#transfer-to')).filter(item => item.value !== c.a.from) },
       formMoneyStep('amount', '#transfer-amount', '¿Cuánto sale de la cuenta de origen?', 'En la moneda de la cuenta de origen.'),
@@ -1180,7 +1180,7 @@ const AssistantFlows = (() => {
     id: 'account.create', group: 'setup', title: 'Agregar una cuenta',
     hint: 'Un banco, efectivo o billetera',
     keywords: ['cuenta nueva', 'agregar cuenta', 'banco', 'caja', 'efectivo', 'billetera'],
-    intro: 'Vamos a agregar una cuenta: un lugar donde está la plata (banco, efectivo, billetera).',
+    intro: 'Vamos a agregar una cuenta: un lugar donde está el dinero (banco, efectivo, billetera).',
     start: async () => {
       await D.go('/settings?section=accounts');
       const button = await D.until(() => $$('.settings-panel button.btn-primary, button.btn-primary').find(item => item.textContent.trim() === 'Agregar cuenta'), 8000);
@@ -1293,7 +1293,7 @@ const AssistantFlows = (() => {
         rent_adjustment_due: 'Se acerca un ajuste del alquiler. Cuando tengas el nuevo monto, usá «Actualizar el monto del alquiler».',
         card_installment_due: 'Es una cuota de tarjeta. En el aviso tocá «Contabilizar cuota» y confirmá el importe.',
         credit_installment_upcoming: 'Es una cuota de una compra con crédito que se acerca. No hay que hacer nada: se anota sola en su fecha.',
-        account_forecast: 'Una cuenta podría quedarse sin saldo para un pago próximo. Revisá Configuración › Cuentas o pasá plata con «Pasar plata entre cuentas».'
+        account_forecast: 'Una cuenta podría quedarse sin saldo para un pago próximo. Revisá Configuración › Cuentas o pasá dinero con «Pasar dinero entre cuentas».'
       };
       return { text: tips[alert.type] || 'Te marqué el aviso en la pantalla: sus botones te llevan a resolverlo.' };
     }
@@ -1620,8 +1620,8 @@ const AssistantFlows = (() => {
   flow({
     ...DELETE_COMMON,
     id: 'transfer.delete', group: 'tx', title: 'Eliminar una transferencia entre cuentas',
-    hint: 'Un pase de plata cargado por error',
-    keywords: deleteKeywords(['transferencia', 'pase de plata', 'conversion']),
+    hint: 'Un traspaso de dinero cargado por error',
+    keywords: deleteKeywords(['transferencia', 'pase de plata', 'traspaso de dinero', 'conversion']),
     intro: 'Vamos a eliminar una transferencia entre cuentas. Los saldos de las dos cuentas se recalculan.',
     start: async () => D.go('/settings?section=accounts'),
     steps: ctx => [{
@@ -1689,7 +1689,7 @@ const AssistantFlows = (() => {
         { label: 'Alquileres e inquilinos', hint: 'Declarar, cobrar, ajustar o terminar', menu: 'rent', route: '/assets' },
         { label: 'Pagar impuestos, servicios y expensas', hint: 'Pagos y comprobantes del inquilino', menu: 'obl', route: '/obligations' },
         { label: 'Ver qué tengo pendiente', hint: 'Lo que vence o hay que cobrar', flow: 'alerts.review' },
-        { label: 'Anotar plata que entró o salió', hint: 'Gastos, ingresos y transferencias', menu: 'tx', route: '/home' },
+        { label: 'Anotar dinero que entró o salió', hint: 'Gastos, ingresos y transferencias', menu: 'tx', route: '/home' },
         { label: 'Mis propiedades y vehículos', hint: 'Agregar, ver ficha e historial', menu: 'asset', route: '/assets' },
         { label: 'Personas, cuentas y categorías', hint: 'Inquilinos, titulares, proveedores', menu: 'setup', route: '/settings' },
         { label: 'Corregir algo que salió mal', hint: 'Revertir, anular o borrar', menu: 'fix' },
@@ -1698,7 +1698,7 @@ const AssistantFlows = (() => {
     },
     rent: { title: 'Alquileres e inquilinos', text: '¿Qué querés hacer con los alquileres?', flows: ['rent.collect', 'rent.declare', 'rent.adjust', 'rent.end', 'rent.view', 'obl.resolve', 'entity.tenant', 'rent.delete', 'entity.tenant.delete'] },
     obl: { title: 'Impuestos, servicios y expensas', text: '¿Qué necesitás?', flows: ['obl.pay', 'obl.resolve', 'obl.create', 'obl.view', 'obl.revert', 'obl.cancel', 'obl.delete'] },
-    tx: { title: 'Plata que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.delete', 'transfer.delete'] },
+    tx: { title: 'Dinero que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.delete', 'transfer.delete'] },
     asset: { title: 'Propiedades y vehículos', text: '¿Qué querés hacer?', flows: ['asset.view', 'asset.history', 'asset.create', 'asset.note', 'rent.declare', 'asset.delete', 'asset.noteDelete', 'asset.documentDelete'] },
     setup: { title: 'Personas, cuentas y categorías', text: '¿Qué querés agregar o eliminar?', flows: ['entity.tenant', 'entity.owner', 'entity.provider', 'account.create', 'category.create', 'entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'account.delete', 'category.delete'] },
     fix: { title: 'Corregir algo que salió mal', text: '¿Qué salió mal? Si fue lo último que hice yo, también podés tocar «Deshacer última acción».', flows: ['obl.revert', 'obl.void', 'rent.undoCollection', 'tx.delete', 'obl.cancel', { menu: 'del', label: 'Eliminar algo', hint: 'Inquilino, titular, proveedor, bien, cuenta, categoría…' }, 'logs.view'] },
