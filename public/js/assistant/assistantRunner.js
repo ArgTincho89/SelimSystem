@@ -76,7 +76,10 @@ const AssistantRunner = (() => {
     function menuOptions(id) {
       const menu = F.MENUS[id];
       if (id === 'root') return menu.options.map((option, index) => ({ ...option, key: String(index + 1) }));
-      return menu.flows.map(flowId => F.byId[flowId]).filter(Boolean).map((flow, index) => ({ key: String(index + 1), label: flow.title, hint: flow.hint, flow: flow.id }));
+      // An entry is a flow id, or { menu, label, hint } to open a sub-menu (e.g. "Eliminar algo").
+      return menu.flows.map(entry => (typeof entry === 'string' ? F.byId[entry] : entry)).filter(Boolean).map((item, index) => (item.menu
+        ? { key: String(index + 1), label: item.label, hint: item.hint, menu: item.menu, route: item.route }
+        : { key: String(index + 1), label: item.title, hint: item.hint, flow: item.id }));
     }
 
     function showMenu(id, lead) {
@@ -194,7 +197,7 @@ const AssistantRunner = (() => {
       const flow = ctx.flow;
       const summary = flow.summary(ctx);
       const options = [
-        { key: '1', label: 'Sí, guardar', action: 'save', primary: true },
+        { key: '1', label: flow.saveLabel || 'Sí, guardar', action: 'save', primary: true },
         { key: '2', label: 'No, quiero cambiar algo', action: 'change' },
         { key: '3', label: 'Cancelar todo', action: 'cancel' }
       ];
@@ -205,7 +208,7 @@ const AssistantRunner = (() => {
     async function commit() {
       const ctx = st.ctx;
       const flow = ctx.flow;
-      ui.busy(true, 'Guardando…');
+      ui.busy(true, flow.busyLabel || 'Guardando…');
       if (flow.beforeCommit) await flow.beforeCommit(ctx);
       const session = AssistantRecorder.start();
       const dialogs = D.captureDialogs();
@@ -231,7 +234,7 @@ const AssistantRunner = (() => {
       const stillOpen = result.dialog && result.dialog.isConnected && !result.stays;
       if (!saved.length || (stillOpen && !saved.length) || (failed && !saved.length)) {
         const reason = (failed && failed.error && failed.error.message) || dialogs.captured.join(' ') || D.errorText(result.dialog) || (thrown && thrown.message) || 'La app no guardó los datos.';
-        emit({ type: 'error', text: `No se pudo guardar: ${reason}` });
+        emit({ type: 'error', text: `${flow.failLabel || 'No se pudo guardar'}: ${reason}` });
         showSummary('Podés corregir el dato con «Deshacer última acción» o intentar de nuevo.');
         return;
       }

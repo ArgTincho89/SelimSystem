@@ -77,7 +77,7 @@ const RentalModal = {
       const management = ctx.overview.management;
       if (management.editable) actions.appendChild(create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Editar alquiler', onClick: () => this.editRental(ctx, { historical: true }) }));
       else actions.appendChild(create('small', { className: 'text-muted', textContent: 'No se puede editar: tiene cobros, documentos, notas u obligaciones vinculadas.' }));
-      if (management.deletable) actions.appendChild(create('button', { className: 'btn btn-danger btn-sm', type: 'button', textContent: 'Eliminar alquiler', dataset: { deleteRental: 'true' }, onClick: () => this.deleteRental({ declarationId: ctx.declarationId, assetId: ctx.assetId, impact: management.impact }, () => AssetsPage.showDetails(ctx.assetId)) }));
+      if (management.deletable) actions.appendChild(create('button', { className: 'btn btn-danger btn-sm', type: 'button', textContent: 'Eliminar alquiler', dataset: { deleteRental: 'true' }, onClick: () => this.deleteRental({ declarationId: ctx.declarationId, assetId: ctx.assetId, impact: management.impact, label: this.rentalLabel(header.assetName || ctx.asset?.name, header.from, header.to, header.tenants) }, () => AssetsPage.showDetails(ctx.assetId)) }));
       else actions.appendChild(create('small', { className: 'text-muted', textContent: 'Para eliminarlo, primero deshacé sus cobros.' }));
     }
     ctx.header.replaceChildren(facts, actions);
@@ -92,10 +92,18 @@ const RentalModal = {
   },
 
   // Deleting a finished rental: strong confirmation with its impact; blocked by the server while collections exist.
-  async deleteRental({ declarationId, impact }, afterDone) {
+  // Names a rental for the delete confirmation: «Güemes 4120 · 01/03/2024 – 28/02/2026 · Lucía Fernández».
+  rentalLabel(assetName, from, to, tenants = []) {
+    const period = `${formatDate(from) || '—'} – ${to ? formatDate(to) : 'sin fecha de fin'}`;
+    const people = (tenants || []).map(item => item.name).filter(Boolean).join(', ');
+    return [assetName, period, people].filter(Boolean).join(' · ');
+  },
+
+  async deleteRental({ declarationId, impact, label = '' }, afterDone) {
     const extra = impact.periods || impact.documents || impact.notes || impact.linkedObligations;
     const lines = ['Estás por eliminar un alquiler y potencialmente sus datos asociados.', 'Esta acción no se puede deshacer.', '¿Querés continuar?'];
     if (extra) lines.splice(1, 0, `Este alquiler tiene ${impact.periods} período${impact.periods === 1 ? '' : 's'}, ${impact.documents} documento${impact.documents === 1 ? '' : 's'} y ${impact.notes} nota${impact.notes === 1 ? '' : 's'} asociados que se eliminan o se desvinculan.`);
+    if (label) lines.splice(1, 0, `Alquiler: «${label}».`);
     const { confirmed } = await ConfirmDialog.open({
       title: 'Eliminar alquiler', danger: true, confirmLabel: 'Eliminar alquiler', message: lines.join('\n'),
       details: [['Períodos', impact.periods], ['Documentos', impact.documents], ['Notas', impact.notes], ['Obligaciones vinculadas', impact.linkedObligations], ['Cobros deshechos (se conservan para auditoría)', impact.reversedCollections]]
@@ -131,7 +139,7 @@ const RentalModal = {
     const actions = create('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } }, [
       create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Ver', 'aria-label': `Ver alquiler ${period}`, onClick: () => AssetsPage.openRental(asset.id, row.id, { readOnly: !active }) })
     ]);
-    if (row.deletable) actions.appendChild(create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Eliminar', 'aria-label': `Eliminar alquiler ${period}`, onClick: () => this.deleteRental({ declarationId: row.id, impact: row.impact }, reload) }));
+    if (row.deletable) actions.appendChild(create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Eliminar', 'aria-label': `Eliminar alquiler ${period}`, onClick: () => this.deleteRental({ declarationId: row.id, impact: row.impact, label: this.rentalLabel(asset.name, row.from, row.to, row.tenants) }, reload) }));
     return create('article', { className: 'card', dataset: { rentalHistoryRow: row.id }, style: { padding: '10px', display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } }, [
       create('div', {}, [
         create('strong', { textContent: period }),

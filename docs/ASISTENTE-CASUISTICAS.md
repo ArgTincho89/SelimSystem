@@ -11,7 +11,8 @@ Código: `public/js/assistant/assistantFlows.js` (catálogo), `assistantRunner.j
 | Una pregunta por vez | Cada pregunta trae una explicación ("para qué sirve") y opciones grandes numeradas. También se puede escribir: números, importes es-AR (`450.000`, `1.234,56`), fechas (`hoy`, `ayer`, `dd-mm-aaaa`) o texto. |
 | Listas filtradas | Solo se ofrece lo que aplica al caso (ver columna "Filtro"). Si no hay nada, el asistente explica por qué y qué hacer antes. |
 | Pantalla en vivo | Cada respuesta llena el mismo campo del formulario y lo ilumina. El bien, la obligación, el mes o el aviso elegido queda marcado. |
-| Confirmación | Antes de guardar: resumen en palabras + **Sí, guardar** / **No, quiero cambiar algo** / **Cancelar todo**. Los casos **finales** agregan "Atención: no se puede deshacer…". |
+| Confirmación | Antes de guardar: resumen en palabras + **Sí, guardar** / **No, quiero cambiar algo** / **Cancelar todo**. Los casos **finales** agregan "Atención: no se puede deshacer…". En los casos de eliminar el botón dice **Sí, eliminar**. |
+| Eliminar | Toda eliminación de la app (manual o con el asistente) pide confirmación con el nombre de lo que se elimina, **Sí, eliminar** y **Cancelar**. El asistente presiona el mismo botón **Eliminar** de la pantalla y responde por la persona esa confirmación de la app (ya confirmó en la conversación: nunca se pregunta dos veces). Si el servidor rechaza la eliminación (por ejemplo, un registro en uso), se muestra su motivo y no cambia nada. |
 | Deshacer última acción | Respuesta → la quita y rearma el formulario con las anteriores. Caso → cierra sus ventanas y vuelve a la pantalla previa. Menú → vuelve al menú y pantalla anteriores. Guardado → pide confirmación ("¿Lo deshago?"), ejecuta la operación inversa y deja el formulario como antes de guardar. Funciona hasta el comienzo de la conversación. |
 | Errores | Si la aplicación rechaza el guardado, se muestra el motivo y se vuelve al resumen para corregir. Si un guardado incluyó una escritura sin inversa, se marca como final. |
 | Menú | Vuelve al menú principal descartando lo no guardado. |
@@ -24,7 +25,7 @@ Código: `public/js/assistant/assistantFlows.js` (catálogo), `assistantRunner.j
 4. Anotar plata que entró o salió → Inicio
 5. Mis propiedades y vehículos → Bienes
 6. Personas, cuentas y categorías → Configuración
-7. Corregir algo que salió mal
+7. Corregir algo que salió mal (incluye el submenú **Eliminar algo** con todos los casos de eliminar)
 8. Aprender cómo se hace algo (manual paso a paso de la versión 1.22)
 
 ## Casos
@@ -63,7 +64,8 @@ Leyenda de **Deshacer**: ✅ se deshace con la inversa indicada · ⛔ final (se
 | Anotar un reembolso | Nueva transacción (Reembolso) | Cuenta; categoría; importe; fecha | ✅ borrar el movimiento |
 | Pasar plata entre cuentas | Nueva transacción (Transferencia) | Origen; destino (otra cuenta); importe; importe recibido (si cambia la moneda); fecha; título | ✅ borrar la transferencia |
 | Ver cómo va un mes | Inicio en el mes elegido | Mes | — |
-| Borrar un movimiento mal cargado | Detalle de la transacción → **Eliminar** | Mes; movimiento (excluye transferencias, cobros, pagos de obligaciones y recurrentes) | ⛔ |
+| Borrar un movimiento mal cargado | Detalle de la transacción → **Eliminar** → **Sí, eliminar** | Mes; movimiento (excluye transferencias, cobros, pagos de obligaciones y recurrentes) | ⛔ |
+| Eliminar una transferencia entre cuentas | Configuración → Cuentas → transferencia → **Eliminar** | Las 30 más recientes | ⛔ |
 
 ### Propiedades y vehículos (Bienes)
 
@@ -82,6 +84,23 @@ Leyenda de **Deshacer**: ✅ se deshace con la inversa indicada · ⛔ final (se
 | Agregar una cuenta | **Nueva cuenta** | Nombre; moneda; titular | ✅ borrar la cuenta |
 | Agregar una categoría | **Nueva categoría** | Nombre; categoría padre | ✅ borrar la categoría |
 | Ver todo lo que se hizo | Logs | — | — |
+
+### Eliminar (Corregir algo que salió mal → Eliminar algo)
+
+Cada caso también aparece en el menú de su tema (columna "Menú"). Todos son ⛔ finales: el resumen nombra lo que se elimina y avisa que no se puede deshacer. Se encuentran escribiendo "eliminar", "borrar", "quitar" o "dar de baja" + el objeto (por ejemplo «quiero eliminar un inquilino»).
+
+| Caso | Menú | Pantalla / botón | Filtro (solo lo que se puede eliminar) | Si el servidor lo rechaza |
+|---|---|---|---|---|
+| Eliminar un inquilino / titular / proveedor | Personas, cuentas y categorías (inquilino también en Alquileres) | Configuración → sección → tarjeta marcada → **Eliminar** | Registros con ese rol que no figuran en cuentas, bienes (titular vigente) ni obligaciones | "No se puede eliminar: está en uso en cuentas, bienes, contratos, obligaciones o documentos" |
+| Eliminar un bien | Mis propiedades y vehículos | Ficha del bien → **Eliminar** | Bienes sin alquiler vigente ni obligaciones | "No se puede eliminar el bien porque tiene … asociados" (movimientos, alquileres, documentos, notas…) |
+| Eliminar una nota de un bien | Mis propiedades y vehículos | Ficha → Notas → **Eliminar** | Notas del bien elegido | — |
+| Eliminar un documento de un bien | Mis propiedades y vehículos | Ficha → Documentos → **Eliminar** | Documentos del bien elegido | — |
+| Eliminar un alquiler terminado | Alquileres e inquilinos | Histórico de alquileres → **Eliminar** | Inmuebles con alquileres que el servidor marca como eliminables (terminados y sin cobros) | Hay que deshacer antes sus cobros |
+| Eliminar una obligación | Pagar impuestos, servicios y expensas | Obligaciones → tarjeta → **Eliminar** | Obligaciones activas | — (se cancela; el historial de pagos se conserva) |
+| Eliminar una cuenta | Personas, cuentas y categorías | Configuración → Cuentas → **Eliminar** | No principal, sin sub-cuentas y sin movimientos | "Solo se pueden eliminar físicamente cuentas no principales y sin movimientos" (usar **Archivar**) |
+| Eliminar una categoría | Personas, cuentas y categorías | Configuración → Categorías → 🗑️ | Todas | "No se puede eliminar: tiene transacciones asociadas" |
+| Eliminar una transferencia | Anotar plata que entró o salió | Configuración → Cuentas → transferencia → **Eliminar** | Las 30 más recientes | — |
+| Borrar un movimiento mal cargado | Anotar plata que entró o salió | Detalle de la transacción → **Eliminar** | Ver arriba | — |
 
 ### Lo pendiente (Avisos)
 

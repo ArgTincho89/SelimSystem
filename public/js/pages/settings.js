@@ -87,7 +87,7 @@ const SettingsPage = {
 
   renderAccount(account) {
     const isChild = Boolean(account.parentId);
-    const card = create('article', { className: isChild ? 'settings-card settings-subaccount' : 'settings-card', style: isChild ? { marginLeft: '24px' } : {} });
+    const card = create('article', { className: isChild ? 'settings-card settings-subaccount' : 'settings-card', dataset: { accountId: account.id }, style: isChild ? { marginLeft: '24px' } : {} });
     const heading = create('div', { className: 'settings-section-heading' });
     const title = `${isChild ? '↳ ' : ''}${account.nombre}${account.primary ? ' · Principal' : ''}${account.activo ? '' : ' · Archivada'}`;
     heading.appendChild(create('h3', { textContent: title }));
@@ -133,15 +133,33 @@ const SettingsPage = {
       actions.appendChild(archive);
     }
     if (!account.primary) {
-      const remove = create('button', { className: 'btn btn-sm btn-danger', type: 'button', textContent: 'Eliminar' });
-      on(remove, 'click', async () => {
-        try { await API.accounts.delete(account.id); await this.render(); }
-        catch (error) { showToast(error.message, 'error'); }
-      });
+      const remove = create('button', { className: 'btn btn-sm btn-danger', type: 'button', textContent: 'Eliminar', dataset: { accountDelete: account.id } });
+      on(remove, 'click', () => this.deleteAccount(account));
       actions.appendChild(remove);
     }
     card.appendChild(actions);
     return card;
+  },
+
+  // Deletes ask the shared confirmation first: nothing is sent when the person cancels.
+  async deleteAccount(account) {
+    const confirmed = await ConfirmDialog.confirmDelete({
+      title: 'Eliminar cuenta',
+      message: `Vas a eliminar la cuenta «${account.nombre}». Esta acción no se puede deshacer.\nSolo se pueden eliminar cuentas que no son la principal, sin sub-cuentas y sin movimientos; si tiene movimientos, usá «Archivar».`
+    });
+    if (!confirmed) return false;
+    try { await API.accounts.delete(account.id); await this.render(); return true; }
+    catch (error) { showToast(error.message, 'error'); return false; }
+  },
+
+  async deleteTransfer(transfer, route, amount) {
+    const confirmed = await ConfirmDialog.confirmDelete({
+      title: 'Eliminar transferencia',
+      message: `Vas a eliminar la transferencia «${route}» del ${formatDate(transfer.fecha)} por ${amount}. Los saldos de las dos cuentas se recalculan. Esta acción no se puede deshacer.`
+    });
+    if (!confirmed) return false;
+    try { await API.transfers.delete(transfer.id); await this.render(); return true; }
+    catch (error) { showToast(error.message, 'error'); return false; }
   },
 
   async renderTransfers(panel) {
@@ -190,11 +208,8 @@ const SettingsPage = {
           });
           actions.appendChild(post);
         }
-        const remove = create('button', { className: 'btn btn-sm btn-danger', type: 'button', textContent: 'Eliminar' });
-        on(remove, 'click', async () => {
-          try { await API.transfers.delete(transfer.id); await this.render(); }
-          catch (error) { showToast(error.message, 'error'); }
-        });
+        const remove = create('button', { className: 'btn btn-sm btn-danger', type: 'button', textContent: 'Eliminar', dataset: { transferDelete: transfer.id } });
+        on(remove, 'click', () => this.deleteTransfer(transfer, `${from} → ${to}`, sentText));
         actions.appendChild(remove);
         row.appendChild(actions);
         list.appendChild(row);
@@ -254,7 +269,17 @@ const SettingsPage = {
       if (!overrides.length) overrideList.appendChild(create('p', { className: 'account-status-note', textContent: 'No hay excepciones. Cada aviso usa la anticipación de su tipo.' }));
       overrides.forEach((item, index) => {
         const remove = create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Eliminar', 'aria-label': `Eliminar excepción de ${labelOf(item.type)}` });
-        on(remove, 'click', () => { overrides.splice(index, 1); renderOverrides(); });
+        on(remove, 'click', async () => {
+          const target = item.targetName || targetName(item.scope, item.targetId);
+          const confirmed = await ConfirmDialog.confirmDelete({
+            title: 'Eliminar excepción',
+            message: `Vas a eliminar la excepción «${labelOf(item.type)}» de ${target}. Ese aviso vuelve a usar la anticipación de su tipo.\nEl cambio queda guardado cuando toques «Guardar».`
+          });
+          if (!confirmed) return;
+          const position = overrides.indexOf(item);
+          if (position >= 0) overrides.splice(position, 1);
+          renderOverrides();
+        });
         overrideList.appendChild(create('div', { className: 'alert-settings-row', dataset: { alertOverride: `${item.type}:${item.scope}:${item.targetId}` } }, [
           create('div', { className: 'alert-settings-text' }, [
             create('strong', { textContent: labelOf(item.type) }),

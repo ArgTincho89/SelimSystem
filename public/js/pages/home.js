@@ -1115,6 +1115,18 @@ const HomePage = {
     return true;
   },
 
+  // Question shown before "Eliminar" / "Omitir ocurrencia" / "Deshacer cobro" of a movement: names it and says what happens.
+  deleteConfirmation(tx) {
+    const name = `«${tx.titulo || 'Sin título'}» del ${formatDate(tx.fecha)} por ${formatearMoneda(tx.monto, tx.currencyCode || 'ARS')}`;
+    if (tx.isRecurringInstance) {
+      return { title: 'Omitir ocurrencia', confirmLabel: 'Sí, omitir', message: `Vas a omitir la repetición ${name}. Las demás repeticiones siguen igual.` };
+    }
+    if (tx.rentCollectionId) {
+      return { title: 'Deshacer cobro', confirmLabel: 'Sí, deshacer el cobro', message: `Vas a deshacer el cobro de alquiler ${name}.\nEl período vuelve a quedar pendiente de cobro. Esta acción no se puede deshacer.` };
+    }
+    return { title: 'Eliminar movimiento', message: `Vas a eliminar el movimiento ${name}. Esta acción no se puede deshacer.` };
+  },
+
   showTransactionOptions(tx, catMap) {
     if (tx.isTransfer) return this.showTransferDetails(tx);
     const footer = create('div', { style: { display: 'flex', gap: '8px' } });
@@ -1185,14 +1197,10 @@ const HomePage = {
       disabled: tx.isRecurringInstance && tx.occurrenceStatus === 'posted'
     });
     if (!mirrorOf) footer.appendChild(deleteButton);
-    let rentDeleteArmed = false;
+    deleteButton.dataset.transactionDelete = tx.id;
     on(deleteButton, 'click', async () => {
-      if (tx.rentCollectionId && !rentDeleteArmed) {
-        rentDeleteArmed = true;
-        deleteButton.textContent = 'Confirmar y deshacer';
-        showToast('Al deshacer este cobro de alquiler, el período vuelve a quedar pendiente de cobro. Tocá de nuevo para confirmar.');
-        return;
-      }
+      // Always ask first (cancelling keeps this window open and sends nothing).
+      if (!(await ConfirmDialog.confirmDelete(this.deleteConfirmation(tx)))) return;
       try {
         if (tx.isRecurringInstance) await API.transactions.skipOccurrence(tx.originalId, tx.fecha);
         const result = tx.isRecurringInstance ? null : await API.transactions.delete(tx.id);

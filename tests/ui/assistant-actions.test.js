@@ -38,7 +38,10 @@ describe('Action assistant catalog', () => {
       if (option.menu) expect(MENUS[option.menu]).toBeDefined();
       if (option.flow) expect(byId[option.flow]).toBeDefined();
     });
-    Object.entries(MENUS).filter(([id]) => id !== 'root').forEach(([, menu]) => menu.flows.forEach(id => expect(byId[id]).toBeDefined()));
+    Object.entries(MENUS).filter(([id]) => id !== 'root').forEach(([, menu]) => menu.flows.forEach(entry => {
+      if (typeof entry === 'string') expect(byId[entry]).toBeDefined();
+      else expect(MENUS[entry.menu]).toBeDefined();
+    }));
   });
 
   it('reaches every visible flow from some menu', () => {
@@ -52,6 +55,65 @@ describe('Action assistant catalog', () => {
     expect(AssistantFlows.search('pagué las expensas').map(flow => flow.id)).toContain('obl.pay');
     expect(AssistantFlows.search('declarar un alquiler')[0].id).toBe('rent.declare');
     expect(AssistantFlows.search('ab')).toEqual([]);
+  });
+});
+
+describe('Action assistant delete cases', () => {
+  const DELETES = ['entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'asset.delete', 'rent.delete', 'obl.delete',
+    'account.delete', 'category.delete', 'tx.delete', 'transfer.delete', 'asset.noteDelete', 'asset.documentDelete'];
+
+  it('has a final delete case for every object the screens can delete, confirmed with "Sí, eliminar"', () => {
+    DELETES.forEach(id => {
+      const flow = AssistantFlows.byId[id];
+      expect(flow).toBeDefined();
+      expect(flow.final).toBe(true);
+      expect(flow.finalNote).toMatch(/no se puede (deshacer|recuperar)/);
+      expect(flow.saveLabel).toBe('Sí, eliminar');
+      expect(flow.deletes).toBe(true);
+    });
+  });
+
+  it('lists them under "Corregir algo que salió mal" › "Eliminar algo" and in the menu of each object', () => {
+    const { MENUS } = AssistantFlows;
+    expect(MENUS.fix.flows).toContainEqual(expect.objectContaining({ menu: 'del', label: 'Eliminar algo' }));
+    expect(MENUS.del.flows).toEqual(DELETES);
+    expect(MENUS.setup.flows).toEqual(expect.arrayContaining(['entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'account.delete', 'category.delete']));
+    expect(MENUS.asset.flows).toEqual(expect.arrayContaining(['asset.delete', 'asset.noteDelete', 'asset.documentDelete']));
+    expect(MENUS.obl.flows).toContain('obl.delete');
+    expect(MENUS.rent.flows).toEqual(expect.arrayContaining(['rent.delete', 'entity.tenant.delete']));
+    expect(MENUS.tx.flows).toEqual(expect.arrayContaining(['tx.delete', 'transfer.delete']));
+  });
+
+  it('finds the delete case first from everyday words (eliminar, borrar, quitar, dar de baja)', () => {
+    const first = text => AssistantFlows.search(text)[0].id;
+    expect(first('quiero eliminar un inquilino')).toBe('entity.tenant.delete');
+    expect(first('borrar un bien')).toBe('asset.delete');
+    expect(first('quitar una obligación')).toBe('obl.delete');
+    expect(first('dar de baja una cuenta')).toBe('account.delete');
+    expect(first('eliminar una categoría')).toBe('category.delete');
+    expect(first('eliminar el titular')).toBe('entity.owner.delete');
+    expect(first('dar de baja al proveedor')).toBe('entity.provider.delete');
+    expect(first('borrar el alquiler')).toBe('rent.delete');
+    expect(first('eliminar la nota')).toBe('asset.noteDelete');
+    expect(first('borrar un gasto')).toBe('tx.delete');
+    expect(first('borrar transferencia')).toBe('transfer.delete');
+    // Without a delete word the usual cases still win.
+    expect(first('agregar inquilino')).toBe('entity.tenant');
+    expect(first('nueva categoria')).toBe('category.create');
+    expect(first('borrar un pago')).toBe('obl.revert');
+  });
+
+  it('opens the "Eliminar algo" sub-menu from "Corregir algo que salió mal"', async () => {
+    const messages = [];
+    global.window = global.window || { location: { hash: '#/home' } };
+    const runner = AssistantRunner.create({ emit: message => messages.push(message), busy: () => {}, refreshBar: () => {}, switchToManual: () => {} });
+    runner.start();
+    await runner.pick(runner.current().options.find(option => option.menu === 'fix'));
+    const sub = runner.current().options.find(option => option.menu === 'del');
+    expect(sub.label).toBe('Eliminar algo');
+    await runner.pick(sub);
+    expect(runner.current().id).toBe('del');
+    expect(runner.current().options.map(option => option.flow)).toEqual(DELETES);
   });
 });
 

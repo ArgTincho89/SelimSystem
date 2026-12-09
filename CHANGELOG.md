@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.24.0] - 2026-12-09
+
+### Added
+- **Confirmación antes de eliminar, en toda la aplicación**: cada botón «Eliminar» (titulares, inquilinos, proveedores, cuentas, transferencias, movimientos, ocurrencias omitidas, cobros deshechos desde Inicio, excepciones de avisos, foto de perfil, categorías y alquileres terminados) muestra primero qué se va a eliminar, con su nombre, y pide **Sí, eliminar** o **Cancelar**. Cancelar no cambia nada y deja abierta la ventana de abajo.
+- **La Ayuda también elimina**: nuevos casos para eliminar un inquilino, titular, proveedor, bien, nota o documento de un bien, alquiler terminado, obligación, cuenta, categoría o transferencia. Están en el menú de cada tema y en «Corregir algo que salió mal» › «Eliminar algo», y se encuentran escribiendo, por ejemplo, «quiero eliminar un inquilino». Muestran solo lo que se puede eliminar, avisan que no se puede deshacer y usan el mismo botón de la pantalla.
+
+### Changed
+- En todas las ventanas, el título y la **X** de cierre quedan fijos arriba al desplazarse, así se puede cerrar sin volver al principio.
+
 ## [1.23.2] - 2026-12-08
 
 ### Added

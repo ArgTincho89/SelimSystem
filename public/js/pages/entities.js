@@ -66,25 +66,41 @@ const EntitiesPage = {
         create('div', { textContent: `${kind} · ${this.roleLabels(entity.roles)}`, style: muted }),
         create('div', { textContent: [entity.email, entity.phone, categoryNames.length && `${categoryNames.length > 1 ? 'Categorías' : 'Categoría'}: ${categoryNames.join(', ')}`].filter(Boolean).join(' · '), style: muted })
       ]);
-      list.appendChild(create('article', { className: 'settings-card', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } }, [
+      list.appendChild(create('article', { className: 'settings-card', dataset: { entityId: entity.id }, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } }, [
         details,
         create('div', { style: { display: 'flex', gap: '8px' } }, [
           create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Ver ficha', onClick: () => this.showDetails(entity) }),
           create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Editar', onClick: () => this.showForm(panel, role, entity) }),
-          create('button', { className: 'btn btn-danger btn-sm', type: 'button', textContent: 'Eliminar', onClick: () => this.remove(panel, role, entity) })
+          create('button', { className: 'btn btn-danger btn-sm', type: 'button', textContent: 'Eliminar', dataset: { entityDelete: entity.id }, onClick: () => this.remove(panel, role, entity) })
         ])
       ]));
     });
     panel.appendChild(list);
   },
 
+  // Text of the delete confirmation: names the record and, when it has other roles, says they go too
+  // (the record is one person or organization: deleting it removes every role).
+  deleteMessage(role, entity) {
+    const noun = { owner: 'al titular', tenant: 'al inquilino', provider: 'al proveedor' }[role] || 'el registro';
+    const others = (entity.roles || ['owner']).filter(item => item !== role);
+    const lines = [`Vas a eliminar ${noun} «${entity.name}». Esta acción no se puede deshacer.`];
+    const names = { owner: 'titular', tenant: 'inquilino', provider: 'proveedor' };
+    if (others.length) lines.push(`También figura como ${others.map(item => names[item] || this.roleLabels([item]).toLowerCase()).join(' y ')}: se elimina el registro completo.`);
+    lines.push('Si está en uso en cuentas, bienes, alquileres, obligaciones o documentos, la app no lo va a dejar eliminar.');
+    return lines.join('\n');
+  },
+
   async remove(panel, role, entity) {
+    const title = `Eliminar ${(this.ROLE_TITLES[role] || 'registro').toLowerCase()}`;
+    if (!(await ConfirmDialog.confirmDelete({ title, message: this.deleteMessage(role, entity) }))) return false;
     try {
       await API.owners.delete(entity.id);
       showToast('Registro eliminado');
       await this.renderPanel(panel, role);
+      return true;
     } catch (error) {
       showToast(`No se pudo eliminar: ${error.message}`, 'error');
+      return false;
     }
   },
 

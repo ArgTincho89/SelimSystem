@@ -1151,6 +1151,23 @@ input[type="date"].form-control::-webkit-calendar-picker-indicator {
   margin-bottom: 18px;
 }
 
+/* The title and the close button stay pinned while the dialog scrolls (panel dialogs already keep their header out of the scroll). */
+.modal-dialog:not(.modal-panel) > .modal-header {
+  position: sticky;
+  top: -22px;
+  z-index: 6;
+  margin: -22px -24px 18px;
+  padding: 22px 24px 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.modal-dialog:not(.modal-panel) > .modal-header.is-stuck {
+  border-bottom-color: var(--line-soft);
+  box-shadow: 0 8px 16px -14px rgba(0, 0, 0, 0.45);
+}
+
 .modal-title-group { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 
 .modal-title {
@@ -1199,6 +1216,11 @@ input[type="date"].form-control::-webkit-calendar-picker-indicator {
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     padding: 18px 16px calc(16px + var(--safe-bottom));
     animation-name: sheetIn;
+  }
+  .modal-overlay:not(.modal-overlay-fullscreen) .modal-dialog:not(.modal-panel) > .modal-header {
+    top: -18px;
+    margin: -18px -16px 16px;
+    padding: 18px 16px 10px;
   }
   @keyframes sheetIn { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
   .modal-footer > .btn,
