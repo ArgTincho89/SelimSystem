@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.25.1] - 2026-12-09
+
+### Changed
+- La Ayuda habla de **dinero** en lugar de "plata" (por ejemplo, «Anotar dinero que entró o salió» y «Pasar dinero entre cuentas»). Escribir "plata" sigue encontrando los mismos casos.
+- Escritorio: el logo y el nombre de SelimSystem en la parte superior del menú lateral son más grandes.
+
 ## [1.25.0] - 2026-12-09
 
 ### Changed

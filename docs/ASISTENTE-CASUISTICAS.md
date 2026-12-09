@@ -22,7 +22,7 @@ Código: `public/js/assistant/assistantFlows.js` (catálogo), `assistantRunner.j
 1. Alquileres e inquilinos → Bienes
 2. Pagar impuestos, servicios y expensas → Obligaciones
 3. Ver qué tengo pendiente → Avisos
-4. Anotar plata que entró o salió → Inicio
+4. Anotar dinero que entró o salió → Inicio
 5. Mis propiedades y vehículos → Bienes
 6. Personas, cuentas y categorías → Configuración
 7. Corregir algo que salió mal (incluye el submenú **Eliminar algo** con todos los casos de eliminar)
@@ -55,14 +55,14 @@ Leyenda de **Deshacer**: ✅ se deshace con la inversa indicada · ⛔ final (se
 | Anular lo que pagó el inquilino | → **Anular resolución** | Vencimientos resueltos | Bien; obligación; vencimiento; motivo | ⛔ |
 | Cancelar un vencimiento | Botón **Cancelar** de la fila | Vencimientos sin pagos | Bien; obligación; vencimiento | ⛔ |
 
-### Plata que entró o salió (Inicio)
+### Dinero que entró o salió (Inicio)
 
 | Caso | Pantalla / ventana | Preguntas | Deshacer |
 |---|---|---|---|
 | Anotar un gasto | **Nueva transacción** (Gasto) | Cuenta; categoría; importe; fecha; título (opcional); fijo/variable; bien | ✅ borrar el movimiento (y su atribución) |
 | Anotar un ingreso | Nueva transacción (Ingreso) | Cuenta; importe; fecha; factura A/B; título; bien | ✅ borrar el movimiento |
 | Anotar un reembolso | Nueva transacción (Reembolso) | Cuenta; categoría; importe; fecha | ✅ borrar el movimiento |
-| Pasar plata entre cuentas | Nueva transacción (Transferencia) | Origen; destino (otra cuenta); importe; importe recibido (si cambia la moneda); fecha; título | ✅ borrar la transferencia |
+| Pasar dinero entre cuentas | Nueva transacción (Transferencia) | Origen; destino (otra cuenta); importe; importe recibido (si cambia la moneda); fecha; título | ✅ borrar la transferencia |
 | Ver cómo va un mes | Inicio en el mes elegido | Mes | — |
 | Borrar un movimiento mal cargado | Detalle de la transacción → **Eliminar** → **Sí, eliminar** | Mes; movimiento (excluye transferencias, cobros, pagos de obligaciones y recurrentes) | ⛔ |
 | Eliminar una transferencia entre cuentas | Configuración → Cuentas → transferencia → **Eliminar** | Las 30 más recientes | ⛔ |
@@ -99,8 +99,8 @@ Cada caso también aparece en el menú de su tema (columna "Menú"). Todos son �
 | Eliminar una obligación | Pagar impuestos, servicios y expensas | Obligaciones → tarjeta → **Eliminar** | Obligaciones activas | — (se cancela; el historial de pagos se conserva) |
 | Eliminar una cuenta | Personas, cuentas y categorías | Configuración → Cuentas → **Eliminar** | No principal, sin sub-cuentas y sin movimientos | "Solo se pueden eliminar físicamente cuentas no principales y sin movimientos" (usar **Archivar**) |
 | Eliminar una categoría | Personas, cuentas y categorías | Configuración → Categorías → 🗑️ | Todas | "No se puede eliminar: tiene transacciones asociadas" |
-| Eliminar una transferencia | Anotar plata que entró o salió | Configuración → Cuentas → transferencia → **Eliminar** | Las 30 más recientes | — |
-| Borrar un movimiento mal cargado | Anotar plata que entró o salió | Detalle de la transacción → **Eliminar** | Ver arriba | — |
+| Eliminar una transferencia | Anotar dinero que entró o salió | Configuración → Cuentas → transferencia → **Eliminar** | Las 30 más recientes | — |
+| Borrar un movimiento mal cargado | Anotar dinero que entró o salió | Detalle de la transacción → **Eliminar** | Ver arriba | — |
 
 ### Lo pendiente (Avisos)
 
