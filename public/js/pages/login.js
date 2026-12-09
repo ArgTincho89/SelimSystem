@@ -4,6 +4,8 @@ const LoginPage = {
     const navbar = $('#navbar');
     navbar.style.display = 'none';
     content.style.paddingBottom = 'var(--space-xl)';
+    // Every visit to the sign-in screen starts with the Escritorio experience selected.
+    App.setExperience('desktop');
 
     let versionData = { version: '' };
     try {
@@ -361,10 +363,15 @@ const LoginPage = {
     on($('#login-form'), 'submit', async (e) => {
       e.preventDefault();
       try {
-        App.user = await API.auth.login({
+        const user = await API.auth.login({
           nombre: $('#login-nombre').value,
           password: $('#login-password').value
         });
+        // Valid credentials: play the entry sequence before switching to the app.
+        const page = content.querySelector('.login-page');
+        if (page) page.classList.add('is-entering');
+        if (this.stopScene && this.stopScene.celebrate) await this.stopScene.celebrate();
+        App.user = user;
         App.applyExperience();
         navbar.style.display = '';
         content.style.paddingBottom = '';

@@ -3,21 +3,24 @@
 // toward the login card. Presentation only: the canvas ignores pointer events and never touches the form.
 //
 //   const stop = LoginScene.mount(pageElement); // returns a function that stops and removes the scene
+//   await stop.celebrate();                     // successful sign-in: threads rush into the mark, which bursts
 const LoginScene = {
   mount(page) {
-    if (!page || typeof document === 'undefined') return () => {};
+    const noop = () => {};
+    noop.celebrate = () => Promise.resolve();
+    if (!page || typeof document === 'undefined') return noop;
     const canvas = document.createElement('canvas');
     canvas.className = 'login-scene';
     canvas.setAttribute('aria-hidden', 'true');
     page.prepend(canvas);
     const ctx = canvas.getContext && canvas.getContext('2d');
-    if (!ctx) { canvas.remove(); return () => {}; }
+    if (!ctx) { canvas.remove(); return noop; }
 
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const state = {
       width: 0, height: 0, dpr: 1, start: performance.now(), last: performance.now(),
       threads: [], particles: [], glow: 0, pointer: { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 },
-      colors: null, target: null, exit: null, frame: 0, stopped: false
+      colors: null, target: null, exit: null, frame: 0, stopped: false, celebrate: null
     };
 
     // Deterministic randomness so the composition is the same on every visit.
@@ -152,20 +155,29 @@ const LoginScene = {
       ctx.clearRect(0, 0, width, height);
       ctx.lineCap = 'round';
 
+      // Successful sign-in: the threads are reeled into the mark while the money speeds up, then the mark bursts.
+      const party = state.celebrate ? (now - state.celebrate) / 1000 : -1;
+      const reel = party < 0 ? 0 : Math.pow(Math.min(1, party / 0.75), 2);
+      const boost = party < 0 ? 1 : 1 + 12 * Math.min(1, party / 0.5);
+      if (party >= 0) state.glow = 1;
+
       // Threads draw in once (staggered), then stay.
       const shapes = state.threads.map(thread => {
         const g = geometry(thread, still ? 0 : now);
         const progress = Math.max(0, Math.min(1, (elapsed - thread.delay) / 1.5));
         const eased = 1 - Math.pow(1 - progress, 3);
-        if (eased > 0) {
+        const tail = thread.kind === 'in' ? reel * eased : 0;
+        const fadeOut = thread.kind === 'out' && party >= 0 ? Math.max(0, 1 - party / 0.3) : 1;
+        if (eased > tail && fadeOut > 0) {
+          const first = at(g, tail);
           ctx.beginPath();
-          ctx.moveTo(g.p0.x, g.p0.y);
+          ctx.moveTo(first.x, first.y);
           const steps = 48;
-          for (let s = 1; s <= Math.ceil(steps * eased); s += 1) {
+          for (let s = Math.floor(steps * tail) + 1; s <= Math.ceil(steps * eased); s += 1) {
             const p = at(g, Math.min(eased, s / steps));
             ctx.lineTo(p.x, p.y);
           }
-          ctx.strokeStyle = alphaColor(thread.color, thread.alpha);
+          ctx.strokeStyle = alphaColor(thread.color, Math.min(0.85, thread.alpha * (1 + reel * 1.5)) * fadeOut);
           ctx.lineWidth = thread.width;
           ctx.stroke();
         }
@@ -176,10 +188,12 @@ const LoginScene = {
       state.particles.forEach(particle => {
         const thread = state.threads[particle.thread];
         const shape = shapes[particle.thread];
-        if (!thread || shape.eased < 1) return;
+        if (!thread || shape.eased < 1 || particle.gone) return;
+        if (party >= 0 && (thread.kind === 'out' || particle.t < reel)) { particle.gone = true; return; }
         if (!still) {
-          particle.t += particle.speed * dt;
+          particle.t += particle.speed * boost * dt;
           if (particle.t >= 1) {
+            if (party >= 0) { particle.gone = true; return; }
             particle.t -= 1;
             if (thread.kind === 'in') state.glow = Math.min(1, state.glow + 0.16);
           }
@@ -206,6 +220,25 @@ const LoginScene = {
         ctx.fillStyle = halo;
         ctx.beginPath(); ctx.arc(target.x, target.y, radius, 0, Math.PI * 2); ctx.fill();
         page.style.setProperty('--login-mark-glow', strength.toFixed(3));
+
+        // Burst: a flash and two shock rings that sweep the whole screen.
+        if (party > 0.6) {
+          const reach = Math.hypot(Math.max(target.x, width - target.x), Math.max(target.y, height - target.y));
+          const flash = Math.min(1, (party - 0.6) / 0.7);
+          const light = ctx.createRadialGradient(target.x, target.y, 0, target.x, target.y, target.r + flash * reach);
+          light.addColorStop(0, alphaColor('accent', 0.45 * (1 - flash)));
+          light.addColorStop(1, alphaColor('accent', 0));
+          ctx.fillStyle = light;
+          ctx.fillRect(0, 0, width, height);
+          [0, 0.14].forEach((lag, ring) => {
+            const k = Math.min(1, Math.max(0, (party - 0.6 - lag) / 0.75));
+            if (k <= 0 || k >= 1) return;
+            const grow = 1 - Math.pow(1 - k, 3);
+            ctx.strokeStyle = alphaColor(ring ? 'second' : 'accent', 0.75 * (1 - k));
+            ctx.lineWidth = 1 + 5 * (1 - k);
+            ctx.beginPath(); ctx.arc(target.x, target.y, target.r + grow * reach, 0, Math.PI * 2); ctx.stroke();
+          });
+        }
       }
       state.glow = Math.max(0, state.glow - dt * 0.9);
     }
@@ -240,6 +273,13 @@ const LoginScene = {
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.remove();
     }
+
+    // Plays the sign-in sequence and resolves when it is over (immediately when motion is reduced).
+    stop.celebrate = () => new Promise(resolve => {
+      if (reduced || state.stopped || document.hidden) { resolve(); return; }
+      state.celebrate = performance.now();
+      setTimeout(resolve, 1400);
+    });
 
     readColors();
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
