@@ -407,6 +407,12 @@ const AssetsPage = {
         fields.freeAreaM2 = this.addField(kindFields, 'Superficie libre (m²)', { type: 'number', min: 0, step: '1', value: same ? asset.freeAreaM2 ?? '' : '' });
         fields.cadastralId = this.addField(kindFields, 'Identificación catastral', { value: same ? asset.cadastralId || '' : '' });
         fields.cadastralId.maxLength = 100;
+        fields.deedNumber = this.addField(kindFields, 'Número de escritura', { value: same ? asset.deedNumber || '' : '' });
+        fields.deedNumber.maxLength = 100;
+        fields.deedDate = this.addField(kindFields, 'Fecha de escritura', { type: 'date', value: same ? asset.deedDate || '' : '' });
+        fields.registryNumber = this.addField(kindFields, 'Número de matrícula', { value: same ? asset.registryNumber || '' : '' });
+        fields.registryNumber.maxLength = 100;
+        fields.constructionEndDate = this.addField(kindFields, 'Fecha de final de obra', { type: 'date', value: same ? asset.constructionEndDate || '' : '' });
         fields.constructionDate = this.addField(kindFields, 'Fecha de construcción', { type: 'date', value: same ? asset.constructionDate || '' : '' });
         fields.constructionDate.max = new Date().toISOString().slice(0, 10);
         const ageLine = create('p', { className: 'text-muted', dataset: { ageText: 'true' }, style: { margin: '0 0 10px' } });
@@ -447,6 +453,10 @@ const AssetsPage = {
         payload.characteristics = fields.characteristics.value.trim();
         payload.location = fields.location.value.trim();
         payload.cadastralId = fields.cadastralId.value.trim() || null;
+        payload.deedNumber = fields.deedNumber.value.trim() || null;
+        payload.deedDate = fields.deedDate.value || null;
+        payload.registryNumber = fields.registryNumber.value.trim() || null;
+        payload.constructionEndDate = fields.constructionEndDate.value || null;
         payload.constructionDate = fields.constructionDate.value || null;
         const labels = { coveredAreaM2: 'La superficie cubierta', freeAreaM2: 'La superficie libre' };
         for (const key of Object.keys(labels)) {
@@ -613,7 +623,7 @@ const AssetsPage = {
     section.appendChild(create('p', { textContent: `${asset.type === 'immovable' ? 'Inmueble' : 'Mueble'}${asset.type === 'immovable' && asset.condition ? ` · ${this.optionLabel(this.conditionOptions(), asset.condition)}` : ''}` }));
     const typed = asset.type === 'immovable'
       ? [['Tipo', this.optionLabel(this.propertyKindOptions(), asset.propertyKind)], ['Características', asset.characteristics], ['Ubicación', asset.location],
-        ['Superficie cubierta', asset.coveredAreaM2 != null ? `${asset.coveredAreaM2} m²` : ''], ['Superficie libre', asset.freeAreaM2 != null ? `${asset.freeAreaM2} m²` : ''], ['Identificación catastral', asset.cadastralId], ['Fecha de construcción', formatDate(asset.constructionDate)], [asset.age?.source === 'legacy' ? 'Antigüedad (dato anterior)' : 'Antigüedad', asset.age?.years != null ? `${asset.age.years} años` : '']]
+        ['Superficie cubierta', asset.coveredAreaM2 != null ? `${asset.coveredAreaM2} m²` : ''], ['Superficie libre', asset.freeAreaM2 != null ? `${asset.freeAreaM2} m²` : ''], ['Identificación catastral', asset.cadastralId], ['Número de escritura', asset.deedNumber], ['Fecha de escritura', formatDate(asset.deedDate)], ['Número de matrícula', asset.registryNumber], ['Fecha de final de obra', formatDate(asset.constructionEndDate)], ['Fecha de construcción', formatDate(asset.constructionDate)], [asset.age?.source === 'legacy' ? 'Antigüedad (dato anterior)' : 'Antigüedad', asset.age?.years != null ? `${asset.age.years} años` : '']]
       : [['Tipo', asset.vehicleType === 'automovil' ? 'Automóvil' : ''], ['Marca', asset.brand], ['Dominio', asset.plate], ['KMs', asset.mileage], ['Color', asset.color]];
     typed.forEach(([label, value]) => { if (value !== '' && value != null) section.appendChild(create('p', { style: { margin: '4px 0' }, textContent: `${label}: ${value}` })); });
     const holders = (asset.ownerships || []).map(record => `${record.owner?.name || 'Titular'}${record.percentage != null ? ` · ${record.percentage}%` : ''} (${formatDate(record.startDate)}${record.endDate ? ` — ${formatDate(record.endDate)}` : ' — vigente'})`);

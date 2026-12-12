@@ -87,6 +87,18 @@ function validateImmovableFields(body, existing, usageStatus, db, userId) {
   const cadastral = pick(body, existing, 'cadastralId', null);
   if (cadastral !== null && !boundedString(cadastral, 100)) return { error: 'La identificación catastral no puede superar los 100 caracteres' };
   value.cadastralId = typeof cadastral === 'string' && cadastral.trim() ? cadastral.trim() : null;
+  const deedNumber = pick(body, existing, 'deedNumber', null);
+  if (deedNumber !== null && !boundedString(deedNumber, 100)) return { error: 'El número de escritura no puede superar los 100 caracteres' };
+  value.deedNumber = typeof deedNumber === 'string' && deedNumber.trim() ? deedNumber.trim() : null;
+  const deedDate = pick(body, existing, 'deedDate', null);
+  if (deedDate !== null && deedDate !== '' && !validDate(deedDate, false)) return { error: 'La fecha de escritura no es válida' };
+  value.deedDate = deedDate || null;
+  const registryNumber = pick(body, existing, 'registryNumber', null);
+  if (registryNumber !== null && !boundedString(registryNumber, 100)) return { error: 'El número de matrícula no puede superar los 100 caracteres' };
+  value.registryNumber = typeof registryNumber === 'string' && registryNumber.trim() ? registryNumber.trim() : null;
+  const constructionEndDate = pick(body, existing, 'constructionEndDate', null);
+  if (constructionEndDate !== null && constructionEndDate !== '' && !validDate(constructionEndDate, false)) return { error: 'La fecha de final de obra no es válida' };
+  value.constructionEndDate = constructionEndDate || null;
   const built = pick(body, existing, 'constructionDate', null);
   if (built !== null && built !== '') {
     if (!validDate(built, false)) return { error: 'La fecha de construcción no es válida' };
