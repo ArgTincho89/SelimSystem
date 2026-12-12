@@ -234,6 +234,107 @@ const AssistantFlows = (() => {
     return { dialog };
   };
 
+  // ───────────── Edit-flow helpers ─────────────
+  // An edit flow opens the real edit dialog, asks which fields to change, and then only asks those. Every answer is
+  // written into the same control the person would use, so the app's own validation and rules still apply.
+
+  const editedField = (ctx, key) => Array.isArray(ctx.a.fields) && ctx.a.fields.includes(key);
+
+  // "¿Qué querés cambiar?" plus one conditional step per field; a field is asked only when it was picked.
+  const editSteps = fields => [
+    {
+      key: 'fields', type: 'multi',
+      ask: '¿Qué querés cambiar?',
+      why: 'Elegí uno o más datos (por número o tocándolos). Solo te pregunto esos y dejo el resto como está.',
+      options: () => fields.map(field => ({ value: field.key, label: field.label })),
+      apply: async () => {}
+    },
+    ...fields.map(field => {
+      const step = {
+        key: field.key, type: field.type || 'text', ask: field.ask, why: field.why,
+        when: ctx => editedField(ctx, field.key),
+        apply: async (ctx, value) => {
+          const control = field.selector ? field.selector(ctx) : D.field(D.top(), field.label, { prefix: field.prefix });
+          await D.set(control, value == null ? '' : value);
+        }
+      };
+      if (field.type === 'date') step.options = dateChoices(field.more || []);
+      else if (field.options) step.options = field.options;
+      if (field.min !== undefined) step.min = field.min;
+      if (field.optional) { step.optional = true; step.skipLabel = field.skipLabel || 'Borrar el valor'; }
+      return step;
+    })
+  ];
+
+  // Lines for the summary, in the order the fields were picked, using each field's visible name.
+  const editSummaryLines = (ctx, fields) => {
+    const labels = Object.fromEntries(fields.map(field => [field.key, field.label]));
+    return (ctx.a.fields || []).map(key => `${labels[key] || key}: ${ctx.labels[key]}`).filter(Boolean);
+  };
+
+  const ASSET_EDIT_FIELDS = asset => (asset.type === 'immovable' ? [
+    { key: 'title', label: 'Título', ask: '¿Qué título querés ponerle?', why: 'El nombre con el que aparece en la lista.' },
+    { key: 'propertyKind', label: 'Tipo', type: 'choose', ask: '¿Qué tipo de inmueble es?', why: 'Define el tipo de contrato que sugiere la app.',
+      options: async () => D.options(D.field(D.top(), 'Tipo')).filter(item => item.value !== '__add-kind__') },
+    { key: 'characteristics', label: 'Características', ask: '¿Qué características tiene?', why: 'Opcional. Podés borrar lo que estaba.', optional: true },
+    { key: 'location', label: 'Ubicación', ask: '¿Dónde queda?', why: 'Opcional. La dirección del inmueble.', optional: true },
+    { key: 'coveredAreaM2', label: 'Superficie cubierta (m²)', type: 'number', min: 0, ask: '¿Cuántos m² cubiertos tiene?', why: 'Solo el número, sin «m²».', optional: true },
+    { key: 'freeAreaM2', label: 'Superficie libre (m²)', type: 'number', min: 0, ask: '¿Cuántos m² libres tiene?', why: 'Solo el número, sin «m²».', optional: true },
+    { key: 'cadastralId', label: 'Identificación catastral', ask: '¿Cuál es la identificación catastral?', why: 'Opcional.', optional: true },
+    { key: 'deedNumber', label: 'Número de escritura', ask: '¿Cuál es el número de escritura?', why: 'Opcional.', optional: true },
+    { key: 'deedDate', label: 'Fecha de escritura', type: 'date', ask: '¿Cuál es la fecha de la escritura?', why: 'Opcional. Escribila como día-mes-año.', optional: true, skipLabel: 'Borrar la fecha' },
+    { key: 'registryNumber', label: 'Número de matrícula', ask: '¿Cuál es el número de matrícula?', why: 'Opcional.', optional: true },
+    { key: 'constructionEndDate', label: 'Fecha de final de obra', type: 'date', ask: '¿Cuándo terminó la obra?', why: 'Opcional. Escribila como día-mes-año.', optional: true, skipLabel: 'Borrar la fecha' },
+    { key: 'constructionDate', label: 'Fecha de construcción', type: 'date', ask: '¿Cuándo se construyó?', why: 'Opcional. Se usa para calcular la antigüedad.', optional: true, skipLabel: 'Borrar la fecha' },
+    { key: 'notes', label: 'Notas', ask: '¿Qué querés anotar?', why: 'Opcional.', optional: true }
+  ] : [
+    { key: 'title', label: 'Título', ask: '¿Qué título querés ponerle?', why: 'El nombre con el que aparece en la lista.' },
+    { key: 'brand', label: 'Marca', ask: '¿Qué marca y modelo es?', why: 'Opcional.', optional: true },
+    { key: 'plate', label: 'Dominio', ask: '¿Cuál es la patente?', why: 'Opcional.', optional: true },
+    { key: 'mileage', label: 'KMs', ask: '¿Cuántos kilómetros tiene?', why: 'Opcional.', optional: true },
+    { key: 'color', label: 'Color', ask: '¿De qué color es?', why: 'Opcional.', optional: true },
+    { key: 'notes', label: 'Notas', ask: '¿Qué querés anotar?', why: 'Opcional.', optional: true }
+  ]);
+
+  const ENTITY_EDIT_FIELDS = entity => (entity && entity.kind === 'person' ? [
+    { key: 'firstName', label: 'Nombre', ask: '¿Cuál es el nombre?', why: 'Solo el nombre de pila.' },
+    { key: 'lastName', label: 'Apellido', ask: '¿Y el apellido?', why: 'Obligatorio.' },
+    { key: 'dni', label: 'DNI', ask: '¿Cuál es el DNI?', why: 'Solo números y puntos.', optional: true },
+    { key: 'phone', label: 'Teléfono', ask: '¿Un teléfono de contacto?', why: 'Opcional.', optional: true },
+    { key: 'email', label: 'Correo electrónico', ask: '¿Un correo electrónico?', why: 'Opcional.', optional: true },
+    { key: 'notes', label: 'Notas generales', ask: '¿Alguna nota sobre esta persona?', why: 'Opcional.', optional: true }
+  ] : [
+    { key: 'business', label: 'Razón social', ask: '¿Cuál es la razón social?', why: 'El nombre de la empresa.' },
+    { key: 'taxId', label: 'CUIL/CUIT', ask: '¿Cuál es el CUIT?', why: 'Opcional.', optional: true },
+    { key: 'phone', label: 'Teléfono', ask: '¿Un teléfono de contacto?', why: 'Opcional.', optional: true },
+    { key: 'email', label: 'Correo electrónico', ask: '¿Un correo electrónico?', why: 'Opcional.', optional: true },
+    { key: 'address', label: 'Dirección', ask: '¿Cuál es la dirección?', why: 'Opcional.', optional: true },
+    { key: 'notes', label: 'Notas generales', ask: '¿Alguna nota sobre esta organización?', why: 'Opcional.', optional: true }
+  ]);
+
+  const ACCOUNT_EDIT_FIELDS = [
+    { key: 'name', label: 'Nombre de cuenta', selector: () => D.top().querySelector('#account-name'), ask: '¿Cómo se llama la cuenta?', why: 'Por ejemplo «Banco Nación pesos».' },
+    { key: 'owner', label: 'Titular de la cuenta', type: 'choose', selector: () => D.top().querySelector('#account-owner'),
+      ask: '¿De quién es la cuenta?', why: 'El titular de la cuenta.',
+      options: async () => D.options(D.top().querySelector('#account-owner'), { keepEmpty: true }) },
+    { key: 'lastFour', label: 'Últimos 4 dígitos', selector: () => D.top().querySelector('#account-last-four'), ask: '¿Cuáles son los últimos 4 dígitos?', why: 'Solo 4 números.', optional: true, skipLabel: 'Borrar los dígitos' }
+  ];
+
+  const CATEGORY_EDIT_FIELDS = [
+    { key: 'name', label: 'Nombre', ask: '¿Cómo se llama la categoría?', why: 'Por ejemplo «Mantenimiento» o «Seguros».' },
+    { key: 'parent', label: 'Categoría padre', type: 'choose', ask: '¿Va dentro de otra categoría?', why: 'Si la ponés dentro de otra, suma en esa categoría.',
+      options: async () => D.options(D.field(D.top(), 'Categoría padre'), { keepEmpty: true }) }
+  ];
+
+  const TX_EDIT_FIELDS = [
+    { key: 'title', label: 'Título', selector: () => D.top().querySelector('#transaction-title'), ask: '¿Qué título le ponés?', why: 'Si lo dejás vacío en la app se usa el nombre de la categoría.' },
+    { key: 'amount', label: 'Monto', type: 'money', selector: () => D.top().querySelector('#transaction-amount'), ask: '¿Cuál es el importe?', why: 'El monto del movimiento.' },
+    { key: 'date', label: 'Fecha', type: 'date', selector: () => D.top().querySelector('#transaction-date'), ask: '¿Qué día fue?', why: 'La fecha del movimiento.' },
+    { key: 'comments', label: 'Comentarios', selector: () => D.top().querySelector('#transaction-comments'), ask: '¿Querés dejar un comentario?', why: 'Opcional.', optional: true, skipLabel: 'Borrar el comentario' }
+  ];
+
+  const ENTITY_ROLE_TITLES = { tenant: 'Inquilino', owner: 'Titular', provider: 'Proveedor' };
+
   const accountLabel = async (ctx, id) => {
     const account = (await accounts(ctx)).find(item => item.id === id);
     return account ? `${account.name} (${account.currency || account.currencyCode || ''})` : '';
@@ -1676,6 +1777,220 @@ const AssistantFlows = (() => {
     success: ctx => `Listo: eliminé la categoría «${ctx.labels.category}».`
   });
 
+  // ── Editar: correcting an already loaded record ──
+  // Each case opens the real edit window of the record, asks which data to change and only asks those. It ends with
+  // the screen's own save button, so the same rules and validations apply. Editing does not keep the previous values,
+  // so these cases are marked `final` and the summary warns about it before the person confirms.
+  const editFinalNote = 'La app no guarda una copia de los valores anteriores: si algo queda mal, hay que volver a editarlo.';
+
+  const obligationHasPayments = ctx => {
+    const item = (ctx.cache.obligations || []).find(entry => entry.id === ctx.a.obligation);
+    return Boolean(item && (item.occurrences || []).some(occurrence => Number(occurrence.totalPaid) > 0));
+  };
+
+  const OBL_EDIT_FIELDS = [
+    { key: 'title', label: 'Nombre', ask: '¿Cómo se llama la cuenta a pagar?', why: 'El nombre que ves en la lista, por ejemplo «Luz Edenor».' },
+    { key: 'amount', label: 'Importe estimado', type: 'money', ask: '¿Cuál es el importe estimado?', why: 'El monto que se espera pagar en cada vencimiento.' },
+    { key: 'notes', label: 'Notas', ask: '¿Querés dejar una nota?', why: 'Opcional. Podés borrar la que estaba.', optional: true, skipLabel: 'Borrar la nota' }
+  ];
+
+  flow({
+    id: 'asset.edit', group: 'asset', final: true, title: 'Editar un bien',
+    hint: 'Corregir o completar los datos de una propiedad o vehículo',
+    keywords: ['editar bien', 'editar propiedad', 'modificar bien', 'modificar propiedad', 'corregir bien', 'cambiar datos del bien', 'editar inmueble', 'editar auto', 'numero de escritura', 'numero de matricula', 'fecha de final de obra'],
+    intro: 'Vamos a editar un bien. Abro su ficha para editar y me decís qué datos cambiar: solo completo esos y dejo el resto como está. No se guarda nada hasta que confirmes.',
+    start: async () => D.go('/assets'),
+    steps: ctx => {
+      const asset = (ctx.cache.assets || []).find(item => item.id === ctx.a.asset) || { type: 'immovable' };
+      return [{
+        key: 'asset', type: 'choose', ask: '¿Qué bien querés editar?', why: 'Te abro su ficha y marco el botón «Editar».',
+        options: async () => (await assets(ctx)).map(item => ({
+          value: item.id, label: item.name,
+          hint: [item.location, item.propertyKind || item.brand].filter(Boolean).join(' · ')
+        })),
+        apply: async (c, value) => {
+          const card = await focusAssetCard(value);
+          await D.click(D.button(card, 'Editar'));
+          await D.dialog('Editar bien', 12000);
+        }
+      }, ...editSteps(ASSET_EDIT_FIELDS(asset))];
+    },
+    summary: ctx => {
+      const asset = (ctx.cache.assets || []).find(item => item.id === ctx.a.asset) || {};
+      return { title: `Voy a editar «${asset.name || ''}»`, lines: editSummaryLines(ctx, ASSET_EDIT_FIELDS(asset)) };
+    },
+    finalNote: editFinalNote,
+    // Two-step save on the asset screen: "Guardar cambios" shows the confirmation, then "Confirmar y guardar" saves.
+    commit: async () => {
+      const dialog = D.top();
+      await D.click($$('.modal-footer button, button', dialog).find(item => item.textContent.trim() === 'Guardar cambios'));
+      const confirm = await D.until(() => dialog.querySelector('[data-save-confirm] button'), 8000, 'No apareció la confirmación para guardar el bien.');
+      await D.click(confirm);
+      return { dialog };
+    },
+    success: () => 'Listo: guardé los cambios del bien.'
+  });
+
+  const entityEditFlow = (role, section, noun, keywords) => flow({
+    id: `entity.${role}.edit`, group: 'setup', final: true, title: `Editar ${noun.toLowerCase()}`,
+    hint: role === 'tenant' ? 'Corregir los datos de alguien que alquila' : role === 'owner' ? 'Corregir los datos del dueño de bienes o cuentas' : 'Corregir los datos de un proveedor',
+    keywords,
+    intro: `Vamos a editar ${noun.toLowerCase()}. Abro su ficha en Configuración y me decís qué datos cambiar.`,
+    start: async () => D.go(`/settings?section=${section}`),
+    steps: ctx => {
+      const entity = (ctx.cache.owners || []).find(item => item.id === ctx.a.entity) || null;
+      return [{
+        key: 'entity', type: 'choose', ask: '¿A quién querés editar?', why: 'Marco su ficha y abro «Editar».',
+        options: async () => (await owners(ctx)).filter(item => (item.roles || ['owner']).includes(role))
+          .map(item => ({ value: item.id, label: item.name, hint: item.kind === 'entity' ? 'Organización' : 'Persona' })),
+        empty: 'No hay registros para editar con este rol. Primero agregá uno.',
+        apply: async (c, value) => {
+          const card = await D.until(() => $(`article[data-entity-id="${CSS.escape(value)}"]`), 8000, 'No encontré la ficha de esta persona.');
+          D.focus(card);
+          await D.click(D.button(card, 'Editar'));
+          await D.dialog(`Editar ${ENTITY_ROLE_TITLES[role]}`, 10000);
+        }
+      }, ...editSteps(ENTITY_EDIT_FIELDS(entity))];
+    },
+    summary: ctx => {
+      const entity = (ctx.cache.owners || []).find(item => item.id === ctx.a.entity) || null;
+      return { title: `Voy a editar «${ctx.labels.entity || ''}»`, lines: editSummaryLines(ctx, ENTITY_EDIT_FIELDS(entity)) };
+    },
+    finalNote: editFinalNote,
+    commit: clickSave('Guardar cambios'),
+    success: () => 'Listo: guardé los cambios del registro.'
+  });
+
+  entityEditFlow('tenant', 'tenants', 'Inquilino', ['editar inquilino', 'modificar inquilino', 'corregir inquilino', 'cambiar datos del inquilino', 'editar tenant']);
+  entityEditFlow('owner', 'owners', 'Titular', ['editar titular', 'modificar titular', 'corregir titular', 'cambiar datos del titular', 'editar propietario', 'modificar propietario']);
+  entityEditFlow('provider', 'providers', 'Proveedor', ['editar proveedor', 'modificar proveedor', 'corregir proveedor', 'cambiar datos del proveedor']);
+
+  flow({
+    id: 'account.edit', group: 'setup', final: true, title: 'Editar una cuenta',
+    hint: 'Cambiar el nombre, el titular o los últimos 4 dígitos',
+    keywords: ['editar cuenta', 'modificar cuenta', 'cambiar nombre de cuenta', 'renombrar cuenta', 'cambiar titular de la cuenta', 'ultimos 4 digitos'],
+    intro: 'Vamos a editar una cuenta. Abro su ficha en Configuración y me decís qué cambiar.',
+    start: async () => D.go('/settings?section=accounts'),
+    steps: ctx => [{
+      key: 'account', type: 'choose', ask: '¿Qué cuenta querés editar?', why: 'Marco la tarjeta de la cuenta y abro «Editar».',
+      options: async () => (await accounts(ctx)).map(item => ({
+        value: item.id, label: item.name,
+        hint: [item.currency, item.lastFour ? `dígitos ${item.lastFour}` : ''].filter(Boolean).join(' · ')
+      })),
+      apply: async (c, value) => {
+        const card = await D.until(() => $(`article.settings-card[data-account-id="${CSS.escape(value)}"]`), 8000, 'No encontré la tarjeta de la cuenta.');
+        D.focus(card);
+        await D.click(D.button(card, 'Editar'));
+        await D.dialog('Editar cuenta', 8000);
+      }
+    }, ...editSteps(ACCOUNT_EDIT_FIELDS)],
+    summary: ctx => ({ title: 'Voy a editar la cuenta', lines: [`Cuenta: ${ctx.labels.account}`, ...editSummaryLines(ctx, ACCOUNT_EDIT_FIELDS)] }),
+    finalNote: editFinalNote,
+    commit: clickSave('Guardar cuenta'),
+    success: () => 'Listo: guardé los cambios de la cuenta.'
+  });
+
+  flow({
+    id: 'category.edit', group: 'setup', final: true, title: 'Editar una categoría',
+    hint: 'Cambiar el nombre o la categoría padre',
+    keywords: ['editar categoria', 'renombrar categoria', 'cambiar nombre de categoria', 'mover categoria', 'cambiar categoria padre', 'modificar categoria'],
+    intro: 'Vamos a editar una categoría. Abro su ficha en Configuración y me decís qué cambiar.',
+    start: async () => D.go('/settings?section=categories'),
+    steps: ctx => [{
+      key: 'category', type: 'choose', ask: '¿Qué categoría querés editar?', why: 'Marco la categoría y abro el lápiz de edición.',
+      options: async () => (await cached(ctx, 'categories', () => API.categories.list())).map(item => ({ value: item.id, label: item.nombre })),
+      apply: async (c, value) => {
+        const item = await D.until(() => $(`li[data-category-id="${CSS.escape(value)}"]`), 8000, 'No encontré la categoría en la pantalla.');
+        D.focus(item);
+        await D.click(item.querySelector('button[title="Editar"]'));
+        await D.dialog('Editar categoría', 8000);
+      }
+    }, ...editSteps(CATEGORY_EDIT_FIELDS)],
+    summary: ctx => ({ title: 'Voy a editar la categoría', lines: [`Categoría: ${ctx.labels.category}`, ...editSummaryLines(ctx, CATEGORY_EDIT_FIELDS)] }),
+    finalNote: editFinalNote,
+    commit: clickSave('Guardar'),
+    success: () => 'Listo: guardé los cambios de la categoría.'
+  });
+
+  flow({
+    id: 'obl.edit', group: 'obl', final: true, title: 'Editar una cuenta a pagar (obligación)',
+    hint: 'Corregir el nombre, el importe estimado o las notas',
+    keywords: ['editar obligacion', 'editar cuenta a pagar', 'modificar obligacion', 'corregir importe', 'cambiar importe estimado', 'editar impuesto', 'editar servicio', 'cambiar nombre de la obligacion'],
+    intro: 'Vamos a editar una obligación (una cuenta, impuesto o servicio a pagar). Abro su ficha y me decís qué cambiar. Si ya tiene pagos, te pido desde qué fecha se aplican los cambios.',
+    start: async () => D.go('/obligations'),
+    steps: ctx => [{
+      key: 'obligation', type: 'choose', ask: '¿Qué obligación querés editar?', why: 'Marco la tarjeta y abro «Editar».',
+      options: async () => (await obligations(ctx)).map(item => ({
+        value: item.id, label: item.title,
+        hint: [item.providerName, item.assetName].filter(Boolean).join(' · ')
+      })),
+      apply: async (c, value) => {
+        await showObligationsOf('__none__');
+        const card = await focusObligation(value);
+        if (!card) throw new Error('No encontré la obligación en la pantalla.');
+        const button = [...card.querySelectorAll('button.btn-secondary')].find(item => item.textContent.trim() === 'Editar');
+        await D.click(button);
+        await D.dialog('Editar obligación', 10000);
+      }
+    }, ...editSteps(OBL_EDIT_FIELDS), {
+      key: 'effectiveFrom', type: 'date',
+      when: ctx => obligationHasPayments(ctx),
+      ask: '¿Desde cuándo se aplican los cambios?', why: 'La obligación ya tiene pagos: los cambios valen para los próximos vencimientos, desde una fecha de hoy en adelante.',
+      options: async () => [{ value: today(), label: `Hoy (${day(today())})` }, ...[1, 2, 3].map(offset => { const value = firstOfMonth(offset); return { value, label: `Desde el 1 de ${monthName(firstOfMonth(offset))}` }; })],
+      apply: async (ctx, value) => D.set(D.field(D.top(), 'Aplicar cambios desde', { prefix: true }), value)
+    }],
+    summary: ctx => {
+      const lines = [`Obligación: ${ctx.labels.obligation}`, ...editSummaryLines(ctx, OBL_EDIT_FIELDS)];
+      if (ctx.a.effectiveFrom) lines.push(`Se aplican desde: ${day(ctx.a.effectiveFrom)}`);
+      return { title: 'Voy a editar esta obligación', lines, note: obligationHasPayments(ctx) ? 'Los pagos ya registrados no se modifican.' : '' };
+    },
+    finalNote: editFinalNote,
+    commit: async ctx => {
+      const dialog = D.top();
+      await D.click($$('.modal-footer button, button', dialog).find(item => item.textContent.trim() === 'Guardar cambios'));
+      if (obligationHasPayments(ctx)) {
+        const confirm = await D.dialog('Editar obligación con pagos', 8000);
+        await D.click(confirm.querySelector('[data-confirm-action]'));
+      }
+      return { dialog };
+    },
+    success: () => 'Listo: guardé los cambios de la obligación.'
+  });
+
+  flow({
+    id: 'tx.edit', group: 'tx', final: true, title: 'Editar un movimiento',
+    hint: 'Corregir un gasto, ingreso o reembolso',
+    keywords: ['editar movimiento', 'editar gasto', 'editar ingreso', 'corregir gasto', 'corregir movimiento', 'cambiar monto de gasto', 'modificar movimiento', 'cambiar fecha de un gasto', 'editar reembolso'],
+    intro: 'Vamos a editar un movimiento cargado. Abro su ficha y me decís qué cambiar. Los cobros de alquiler y los pagos de cuentas se corrigen con sus propias opciones.',
+    start: async () => D.go('/home'),
+    steps: ctx => [{
+      key: 'month', type: 'choose', ask: '¿De qué mes es el movimiento?', why: 'Así te muestro la lista de ese mes.',
+      options: async () => [0, -1, -2].map(offset => { const value = firstOfMonth(offset).slice(0, 7); return { value, label: formatMonthLabel(value) }; }),
+      apply: async (c, value) => D.go(`/home?month=${value}`)
+    }, {
+      key: 'tx', type: 'choose', ask: '¿Cuál querés editar?', why: 'Te muestro gastos, ingresos y reembolsos comunes de ese mes.',
+      options: async () => {
+        const list = await cached(ctx, `tx:${ctx.a.month}`, () => API.transactions.list(ctx.a.month));
+        return list.filter(item => !item.isTransfer && !item.isRecurringInstance && !item.rentCollectionId && !item.mirrorRentCollectionId && !item.obligationOccurrenceId && item.status !== 'pending')
+          .slice(0, 30).map(item => ({ value: item.id, label: `${item.titulo || item.title || 'Sin título'} — ${money(item.monto ?? item.amount, item.currency || item.currencyCode)}`, hint: day(item.fecha || item.date) }));
+      },
+      empty: 'No encontré movimientos comunes en ese mes.',
+      apply: async (c, value) => {
+        const list = c.cache[`tx:${c.a.month}`] || [];
+        const tx = list.find(item => item.id === value);
+        const categories = await cached(c, 'categories', () => API.categories.list());
+        HomePage.showTransactionOptions(tx, Object.fromEntries(categories.map(item => [item.id, item])));
+        const options = await D.dialog('Transacción', 8000);
+        await D.click(D.button(options, 'Editar'));
+        await D.dialog('Editar transacción', 12000);
+      }
+    }, ...editSteps(TX_EDIT_FIELDS)],
+    summary: ctx => ({ title: 'Voy a editar este movimiento', lines: [ctx.labels.tx, ...editSummaryLines(ctx, TX_EDIT_FIELDS)] }),
+    finalNote: editFinalNote,
+    commit: clickSave('Guardar'),
+    success: () => 'Listo: guardé los cambios del movimiento.'
+  });
+
   const DELETE_FLOWS = ['entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'asset.delete', 'rent.delete', 'obl.delete',
     'account.delete', 'category.delete', 'tx.delete', 'transfer.delete', 'asset.noteDelete', 'asset.documentDelete'];
 
@@ -1696,11 +2011,11 @@ const AssistantFlows = (() => {
         { label: 'Aprender cómo se hace algo', hint: 'El manual paso a paso', manual: true }
       ]
     },
-    rent: { title: 'Alquileres e inquilinos', text: '¿Qué querés hacer con los alquileres?', flows: ['rent.collect', 'rent.declare', 'rent.adjust', 'rent.end', 'rent.view', 'obl.resolve', 'entity.tenant', 'rent.delete', 'entity.tenant.delete'] },
-    obl: { title: 'Impuestos, servicios y expensas', text: '¿Qué necesitás?', flows: ['obl.pay', 'obl.resolve', 'obl.create', 'obl.view', 'obl.revert', 'obl.cancel', 'obl.delete'] },
-    tx: { title: 'Dinero que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.delete', 'transfer.delete'] },
-    asset: { title: 'Propiedades y vehículos', text: '¿Qué querés hacer?', flows: ['asset.view', 'asset.history', 'asset.create', 'asset.note', 'rent.declare', 'asset.delete', 'asset.noteDelete', 'asset.documentDelete'] },
-    setup: { title: 'Personas, cuentas y categorías', text: '¿Qué querés agregar o eliminar?', flows: ['entity.tenant', 'entity.owner', 'entity.provider', 'account.create', 'category.create', 'entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'account.delete', 'category.delete'] },
+    rent: { title: 'Alquileres e inquilinos', text: '¿Qué querés hacer con los alquileres?', flows: ['rent.collect', 'rent.declare', 'rent.adjust', 'rent.end', 'rent.view', 'obl.resolve', 'entity.tenant', 'entity.tenant.edit', 'rent.delete', 'entity.tenant.delete'] },
+    obl: { title: 'Impuestos, servicios y expensas', text: '¿Qué necesitás?', flows: ['obl.pay', 'obl.resolve', 'obl.create', 'obl.edit', 'obl.view', 'obl.revert', 'obl.cancel', 'obl.delete'] },
+    tx: { title: 'Dinero que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.edit', 'tx.delete', 'transfer.delete'] },
+    asset: { title: 'Propiedades y vehículos', text: '¿Qué querés hacer?', flows: ['asset.view', 'asset.history', 'asset.create', 'asset.edit', 'asset.note', 'rent.declare', 'asset.delete', 'asset.noteDelete', 'asset.documentDelete'] },
+    setup: { title: 'Personas, cuentas y categorías', text: '¿Qué querés agregar, editar o eliminar?', flows: ['entity.tenant', 'entity.owner', 'entity.provider', 'account.create', 'category.create', 'entity.tenant.edit', 'entity.owner.edit', 'entity.provider.edit', 'account.edit', 'category.edit', 'entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'account.delete', 'category.delete'] },
     fix: { title: 'Corregir algo que salió mal', text: '¿Qué salió mal? Si fue lo último que hice yo, también podés tocar «Deshacer última acción».', flows: ['obl.revert', 'obl.void', 'rent.undoCollection', 'tx.delete', 'obl.cancel', { menu: 'del', label: 'Eliminar algo', hint: 'Inquilino, titular, proveedor, bien, cuenta, categoría…' }, 'logs.view'] },
     del: { title: 'Eliminar algo', text: '¿Qué querés eliminar? Antes de eliminar te muestro qué es y te pido que confirmes.', flows: DELETE_FLOWS }
   };
