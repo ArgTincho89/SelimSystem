@@ -99,7 +99,7 @@ const ObligationsPage = {
       return;
     }
     const list = create('div', { style: { display: 'grid', gap: '12px' } });
-    visibleItems.forEach(obligation => list.appendChild(this.renderObligation(obligation)));
+    visibleItems.forEach(obligation => list.appendChild(this.renderObligation(obligation, filters)));
     content.appendChild(list);
   },
 
@@ -135,7 +135,13 @@ const ObligationsPage = {
   },
 
   // Occurrences shown on a card: every unpaid overdue one, plus the first pending one from today on.
-  selectOccurrences(occurrences, today = getToday()) {
+  // When the list is filtered by status, only the occurrences of that status are shown so a "Vencidas"
+  // filter never displays the next pending occurrence of the same obligation.
+  STATUS_OCCURRENCE_STATUSES: { pending: ['expected', 'confirmed', 'partial'], partial: ['partial'], paid: ['paid'], resolved: ['resolved'], overdue: ['overdue'] },
+
+  selectOccurrences(occurrences, today = getToday(), status = '') {
+    const statuses = this.STATUS_OCCURRENCE_STATUSES[status];
+    if (statuses) return (occurrences || []).filter(occurrence => statuses.includes(occurrence.status));
     const open = (occurrences || []).filter(occurrence => !['paid', 'resolved', 'cancelled'].includes(occurrence.status));
     const sorted = [...open].sort((a, b) => a.date.localeCompare(b.date));
     const overdue = sorted.filter(occurrence => occurrence.status === 'overdue');
@@ -152,7 +158,7 @@ const ObligationsPage = {
     return ['paid', 'resolved', 'cancelled'].includes(occurrence.status);
   },
 
-  renderObligation(item) {
+  renderObligation(item, filters = {}) {
     const asset = this.assets.find(record => record.id === item.assetId)?.name;
     const provider = this.owners.find(record => record.id === item.providerEntityId)?.name;
     const account = this.accounts.find(record => record.id === item.accountId);
@@ -173,7 +179,7 @@ const ObligationsPage = {
       create('div', { className: 'obligation-facts' }, lines)
     ]);
     const card = create('article', { className: 'card obligation-card', style: { display: 'grid', gap: '10px' }, dataset: { obligationId: item.id } }, [details]);
-    const occurrences = this.selectOccurrences(item.occurrences);
+    const occurrences = this.selectOccurrences(item.occurrences, getToday(), filters.status || '');
     if (occurrences.length) {
       const table = create('div', { style: { display: 'grid', gap: '6px' } });
       occurrences.forEach(occurrence => {
