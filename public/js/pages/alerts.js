@@ -62,7 +62,7 @@ const AlertsPage = {
     asset.setAttribute('aria-label', 'Bien');
     const responsibility = this.select([['', 'Todos los responsables'], ['owner', 'Titular'], ['tenant', 'Inquilino']], this.filters.responsibility);
     responsibility.setAttribute('aria-label', 'Responsable');
-    form.append(labeledField('Tipo de aviso', type), labeledField('Responsable', responsibility), labeledField('Bien', asset), create('button', { className: 'btn btn-secondary', type: 'submit', textContent: 'Filtrar' }));
+    form.append(labeledField('Tipo de aviso', type), labeledField('Responsable', responsibility), labeledField('Bien', asset), create('button', { className: 'btn btn-secondary', type: 'submit', textContent: 'Filtrar' }), create('button', { className: 'btn btn-ghost', type: 'button', textContent: 'Limpiar', onClick: () => { this.filters = { type: '', assetId: '', responsibility: '' }; this.render(); } }));
     on(form, 'submit', event => {
       event.preventDefault();
       this.filters = { type: type.value, assetId: asset.value, responsibility: responsibility.value };
