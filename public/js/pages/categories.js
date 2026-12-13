@@ -278,6 +278,8 @@ const CategoriesPage = {
     colors.forEach(color => {
       const dot = create('button', {
         className: `color-option ${color === (selectedColor || colors[0]) ? 'selected' : ''}`,
+        type: 'button',
+        dataset: { color },
         style: { background: color }
       });
       on(dot, 'click', (e) => {

@@ -349,7 +349,9 @@ const AssistantRunner = (() => {
 
     function validate(step, value) {
       if (value === null || value === undefined || value === '') return step.optional ? null : 'Necesito este dato para seguir.';
-      if (step.type === 'money' && !(Number(value) > 0)) return 'Escribí un importe mayor a cero, por ejemplo 150000 o 150.000,50.';
+      // `signed` money steps (an opening balance) also take zero and negative amounts.
+      if (step.type === 'money' && step.signed && !Number.isFinite(Number(value))) return 'Escribí un importe, por ejemplo 150000, 150.000,50 o -2.500.';
+      if (step.type === 'money' && !step.signed && !(Number(value) > 0)) return 'Escribí un importe mayor a cero, por ejemplo 150000 o 150.000,50.';
       if (step.type === 'number') {
         const number = Number(value);
         if (!Number.isFinite(number) || (!step.decimals && !Number.isInteger(number))) return 'Escribí solo un número.';

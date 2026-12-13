@@ -64,7 +64,7 @@ describe('UI batch: defaults, money inputs, obligation form and nav highlight', 
     });
 
     it('parses amount prompts with the es-AR format', () => {
-      expect(read('js/pages/obligations.js')).toContain('MoneyInput.parse(amountText, occurrence.currencyCode)');
+      expect(read('js/pages/obligations.js')).toContain("this.moneyField(form, 'Importe real del vencimiento', { currency: occurrence.currencyCode");
       expect(read('js/pages/alerts.js')).toContain('MoneyInput.parse(amountText, alert.currencyCode)');
     });
 

@@ -175,3 +175,49 @@ describe('Action assistant wiring', () => {
     expect(read('public/js/help/helpHistory.js')).toContain('message.plain');
   });
 });
+
+describe('Action assistant edit cases', () => {
+  const EDITS = ['asset.edit', 'entity.tenant.edit', 'entity.owner.edit', 'entity.provider.edit', 'rent.edit', 'obl.edit', 'occ.edit', 'tx.edit',
+    'transfer.edit', 'account.edit', 'account.reconcile', 'category.edit', 'alerts.edit', 'profile.view'];
+
+  it('has an edit case for every object of the app, final and warning that previous values are not kept', () => {
+    EDITS.forEach(id => {
+      const flow = AssistantFlows.byId[id];
+      expect(flow).toBeDefined();
+      expect(flow.group).toBe('edit');
+      if (flow.kind === 'show') return;
+      expect(flow.edits).toBe(true);
+      expect(flow.final).toBe(true);
+      expect(flow.finalNote).toMatch(/no guarda una copia/);
+    });
+  });
+
+  it('opens "Editar un objeto" from the main menu with every type of object', async () => {
+    const { MENUS } = AssistantFlows;
+    expect(MENUS.root.options).toContainEqual(expect.objectContaining({ label: 'Editar un objeto', menu: 'edit' }));
+    expect(MENUS.edit.flows).toEqual(EDITS);
+    expect(MENUS.fix.flows).toContainEqual(expect.objectContaining({ menu: 'edit' }));
+    const messages = [];
+    global.window = global.window || { location: { hash: '#/home' } };
+    const runner = AssistantRunner.create({ emit: message => messages.push(message), busy: () => {}, refreshBar: () => {}, switchToManual: () => {} });
+    runner.start();
+    await runner.pick(runner.current().options.find(option => option.menu === 'edit'));
+    expect(runner.current().id).toBe('edit');
+    expect(runner.current().options.map(option => option.flow)).toEqual(EDITS);
+  });
+
+  it('finds the edit case first from everyday words (editar, modificar, corregir, cambiar)', () => {
+    const first = text => AssistantFlows.search(text)[0].id;
+    expect(first('editar un inquilino')).toBe('entity.tenant.edit');
+    expect(first('modificar un bien')).toBe('asset.edit');
+    expect(first('editar el alquiler')).toBe('rent.edit');
+    expect(first('modificar una obligacion')).toBe('obl.edit');
+    expect(first('editar un vencimiento')).toBe('occ.edit');
+    expect(first('editar una transferencia')).toBe('transfer.edit');
+    expect(first('editar una categoria')).toBe('category.edit');
+    expect(first('editar los avisos')).toBe('alerts.edit');
+    expect(first('conciliar saldo')).toBe('account.reconcile');
+    expect(first('agregar inquilino')).toBe('entity.tenant');
+    expect(first('eliminar una categoría')).toBe('category.delete');
+  });
+});

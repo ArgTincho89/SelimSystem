@@ -40,7 +40,7 @@ describe('Evolutivo 3 S1 money input contract', () => {
     const home = read('js/pages/home.js');
     expect(home.match(/MoneyInput\.create\(/g)).toHaveLength(2);
     const obligations = read('js/pages/obligations.js');
-    expect(obligations.match(/this\.moneyField\(/g)).toHaveLength(3);
+    expect(obligations.match(/this\.moneyField\(/g)).toHaveLength(4);
     const settings = read('js/pages/settings.js');
     ['opening-balance', 'transfer-sent', 'transfer-received', 'transfer-fee'].forEach(id => {
       expect(settings).toContain(`MoneyInput.create({ id: '${id}'`);

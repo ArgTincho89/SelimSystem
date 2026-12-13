@@ -399,15 +399,37 @@ const ObligationsPage = {
     (stacked ? Modal.push : Modal.show).call(Modal, existing ? 'Editar obligación' : 'Nueva obligación', form);
   },
 
+  // "Editar vencimiento": the real amount of one due date, its notes and whether the change also applies to the
+  // following due dates. A past due date can only change by itself (the server refuses retroactive series changes).
   async editOccurrence(obligation, occurrence) {
-    const amountText = prompt('Importe real del vencimiento', MoneyInput.format(occurrence.actualDueAmount, occurrence.currencyCode));
-    if (amountText === null) return;
-    const amount = MoneyInput.parse(amountText, occurrence.currencyCode);
-    if (amount === null) { alert(MoneyInput.INVALID_MESSAGE); return; }
-    const scopeInput = prompt('Escribe "this" para editar solo este vencimiento o "future" para este y los futuros', 'this');
-    if (scopeInput === null) return;
-    const scope = scopeInput.trim().toLowerCase();
-    await this.runAction(() => API.obligations.updateOccurrence(obligation.id, occurrence.id, { actualDueAmount: amount, scope }));
+    const form = create('form', { style: { display: 'grid', gap: '10px' } });
+    form.appendChild(create('p', { className: 'text-muted', style: { margin: 0 }, textContent: `${obligation.title} · vencimiento del ${formatDate(occurrence.date)}` }));
+    const amount = this.moneyField(form, 'Importe real del vencimiento', { currency: occurrence.currencyCode, value: occurrence.actualDueAmount });
+    const scope = this.select([['this', 'Solo este vencimiento'], ['future', 'Este y los siguientes']], 'this');
+    const futureAllowed = occurrence.date >= getToday();
+    scope.querySelector('option[value="future"]').disabled = !futureAllowed;
+    const scopeWrap = this.fieldWrap(form, 'Aplicar a', scope);
+    if (!futureAllowed) scopeWrap.appendChild(create('small', { className: 'text-muted', textContent: 'Es un vencimiento pasado: el cambio vale solo para este.' }));
+    const notes = this.field(form, 'Notas del vencimiento', { multiline: true, value: occurrence.notes || '' });
+    const error = create('p', { className: 'text-danger', role: 'alert', style: { display: 'none', margin: 0 } });
+    form.appendChild(error);
+    form.appendChild(create('button', { className: 'btn btn-primary', type: 'submit', textContent: 'Guardar vencimiento' }));
+    on(form, 'submit', async event => {
+      event.preventDefault();
+      if (!this.validMoney(amount)) return;
+      const data = { actualDueAmount: MoneyInput.value(amount), scope: scope.value };
+      if (notes.value.trim() !== (occurrence.notes || '').trim()) data.notes = notes.value;
+      try {
+        await API.obligations.updateOccurrence(obligation.id, occurrence.id, data);
+        Modal.hide();
+        showToast('Vencimiento actualizado');
+        await this.refresh();
+      } catch (failure) {
+        error.textContent = failure.message;
+        error.style.display = '';
+      }
+    });
+    Modal.show('Editar vencimiento', form);
   },
 
   // Tenants offered by the resolve modal: those of the obligation's contract, else of the asset's active contract,

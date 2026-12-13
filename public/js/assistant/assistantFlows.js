@@ -234,105 +234,106 @@ const AssistantFlows = (() => {
     return { dialog };
   };
 
-  // ───────────── Edit-flow helpers ─────────────
-  // An edit flow opens the real edit dialog, asks which fields to change, and then only asks those. Every answer is
-  // written into the same control the person would use, so the app's own validation and rules still apply.
+  // ───────────── Edit-flow engine ─────────────
+  // An edit case opens the real edit window of the record, asks which data to change («¿Qué querés cambiar?») and
+  // then only asks those, writing every answer into the same control a person would use, so the app's own rules and
+  // validations still apply. Each editable field of a window is described once:
+  //   key, label      id of the answer and the visible name of the field (also used in the summary),
+  //   type            text | number | money | date | choose | multi | bool (Sí / No),
+  //   ask, why        the question and its explanation,
+  //   control(ctx)    the control on screen (default: the field labelled `label` in the open window),
+  //   options(ctx)    choices of a choose/multi field (default: the options of the control),
+  //   set(ctx, v)     custom way to write the answer (default: AssistantDrive.set on the control),
+  //   offer(ctx)      whether this record lets it change (default: yes); the others are not listed,
+  //   note            something to keep in mind about the field, shown next to it in the list,
+  //   need(ctx)       asked even when it was not picked (it became mandatory after another change),
+  //   follow(ctx)     follow-up questions once the field is answered (for example the percentage of each holder),
+  //   current(ctx)    the value it has now, shown in the question (default: read from the control).
+  const rec = ctx => ctx.cache.record || null;
+  const textOf = (value, ctx) => (typeof value === 'function' ? value(ctx) : value) || '';
+  const picked = (ctx, key) => Array.isArray(ctx.a.fields) && ctx.a.fields.includes(key);
 
-  const editedField = (ctx, key) => Array.isArray(ctx.a.fields) && ctx.a.fields.includes(key);
-
-  // "¿Qué querés cambiar?" plus one conditional step per field; a field is asked only when it was picked.
-  const editSteps = fields => [
-    {
-      key: 'fields', type: 'multi',
-      ask: '¿Qué querés cambiar?',
-      why: 'Elegí uno o más datos (por número o tocándolos). Solo te pregunto esos y dejo el resto como está.',
-      options: () => fields.map(field => ({ value: field.key, label: field.label })),
-      apply: async () => {}
-    },
-    ...fields.map(field => {
-      const step = {
-        key: field.key, type: field.type || 'text', ask: field.ask, why: field.why,
-        when: ctx => editedField(ctx, field.key),
-        apply: async (ctx, value) => {
-          const control = field.selector ? field.selector(ctx) : D.field(D.top(), field.label, { prefix: field.prefix });
-          await D.set(control, value == null ? '' : value);
-        }
-      };
-      if (field.type === 'date') step.options = dateChoices(field.more || []);
-      else if (field.options) step.options = field.options;
-      if (field.min !== undefined) step.min = field.min;
-      if (field.optional) { step.optional = true; step.skipLabel = field.skipLabel || 'Borrar el valor'; }
-      return step;
-    })
-  ];
-
-  // Lines for the summary, in the order the fields were picked, using each field's visible name.
-  const editSummaryLines = (ctx, fields) => {
-    const labels = Object.fromEntries(fields.map(field => [field.key, field.label]));
-    return (ctx.a.fields || []).map(key => `${labels[key] || key}: ${ctx.labels[key]}`).filter(Boolean);
+  const controlText = el => {
+    if (!el) return '';
+    if (el.tagName === 'SELECT') {
+      const chosen = el.multiple ? [...el.selectedOptions] : [el.selectedOptions[0]].filter(Boolean);
+      return chosen.map(option => option.textContent.replace(/^\s*└\s*/, '').trim()).join(', ');
+    }
+    if (el.type === 'checkbox') return el.checked ? 'Sí' : 'No';
+    if (el.type === 'date') return el.value ? day(el.value) : '';
+    return String(el.value || '').trim();
   };
 
-  const ASSET_EDIT_FIELDS = asset => (asset.type === 'immovable' ? [
-    { key: 'title', label: 'Título', ask: '¿Qué título querés ponerle?', why: 'El nombre con el que aparece en la lista.' },
-    { key: 'propertyKind', label: 'Tipo', type: 'choose', ask: '¿Qué tipo de inmueble es?', why: 'Define el tipo de contrato que sugiere la app.',
-      options: async () => D.options(D.field(D.top(), 'Tipo')).filter(item => item.value !== '__add-kind__') },
-    { key: 'characteristics', label: 'Características', ask: '¿Qué características tiene?', why: 'Opcional. Podés borrar lo que estaba.', optional: true },
-    { key: 'location', label: 'Ubicación', ask: '¿Dónde queda?', why: 'Opcional. La dirección del inmueble.', optional: true },
-    { key: 'coveredAreaM2', label: 'Superficie cubierta (m²)', type: 'number', min: 0, ask: '¿Cuántos m² cubiertos tiene?', why: 'Solo el número, sin «m²».', optional: true },
-    { key: 'freeAreaM2', label: 'Superficie libre (m²)', type: 'number', min: 0, ask: '¿Cuántos m² libres tiene?', why: 'Solo el número, sin «m²».', optional: true },
-    { key: 'cadastralId', label: 'Identificación catastral', ask: '¿Cuál es la identificación catastral?', why: 'Opcional.', optional: true },
-    { key: 'deedNumber', label: 'Número de escritura', ask: '¿Cuál es el número de escritura?', why: 'Opcional.', optional: true },
-    { key: 'deedDate', label: 'Fecha de escritura', type: 'date', ask: '¿Cuál es la fecha de la escritura?', why: 'Opcional. Escribila como día-mes-año.', optional: true, skipLabel: 'Borrar la fecha' },
-    { key: 'registryNumber', label: 'Número de matrícula', ask: '¿Cuál es el número de matrícula?', why: 'Opcional.', optional: true },
-    { key: 'constructionEndDate', label: 'Fecha de final de obra', type: 'date', ask: '¿Cuándo terminó la obra?', why: 'Opcional. Escribila como día-mes-año.', optional: true, skipLabel: 'Borrar la fecha' },
-    { key: 'constructionDate', label: 'Fecha de construcción', type: 'date', ask: '¿Cuándo se construyó?', why: 'Opcional. Se usa para calcular la antigüedad.', optional: true, skipLabel: 'Borrar la fecha' },
-    { key: 'notes', label: 'Notas', ask: '¿Qué querés anotar?', why: 'Opcional.', optional: true }
-  ] : [
-    { key: 'title', label: 'Título', ask: '¿Qué título querés ponerle?', why: 'El nombre con el que aparece en la lista.' },
-    { key: 'brand', label: 'Marca', ask: '¿Qué marca y modelo es?', why: 'Opcional.', optional: true },
-    { key: 'plate', label: 'Dominio', ask: '¿Cuál es la patente?', why: 'Opcional.', optional: true },
-    { key: 'mileage', label: 'KMs', ask: '¿Cuántos kilómetros tiene?', why: 'Opcional.', optional: true },
-    { key: 'color', label: 'Color', ask: '¿De qué color es?', why: 'Opcional.', optional: true },
-    { key: 'notes', label: 'Notas', ask: '¿Qué querés anotar?', why: 'Opcional.', optional: true }
-  ]);
+  const fieldControl = (ctx, field) => (field.control ? field.control(ctx) : D.field(D.top(), field.label));
+  // An empty choice («Sin bien», «Ninguna»…) travels as EMPTY: the runner treats '' as "no answer".
+  const EMPTY = '__empty__';
+  const filled = value => Boolean(value) && value !== EMPTY;
 
-  const ENTITY_EDIT_FIELDS = entity => (entity && entity.kind === 'person' ? [
-    { key: 'firstName', label: 'Nombre', ask: '¿Cuál es el nombre?', why: 'Solo el nombre de pila.' },
-    { key: 'lastName', label: 'Apellido', ask: '¿Y el apellido?', why: 'Obligatorio.' },
-    { key: 'dni', label: 'DNI', ask: '¿Cuál es el DNI?', why: 'Solo números y puntos.', optional: true },
-    { key: 'phone', label: 'Teléfono', ask: '¿Un teléfono de contacto?', why: 'Opcional.', optional: true },
-    { key: 'email', label: 'Correo electrónico', ask: '¿Un correo electrónico?', why: 'Opcional.', optional: true },
-    { key: 'notes', label: 'Notas generales', ask: '¿Alguna nota sobre esta persona?', why: 'Opcional.', optional: true }
-  ] : [
-    { key: 'business', label: 'Razón social', ask: '¿Cuál es la razón social?', why: 'El nombre de la empresa.' },
-    { key: 'taxId', label: 'CUIL/CUIT', ask: '¿Cuál es el CUIT?', why: 'Opcional.', optional: true },
-    { key: 'phone', label: 'Teléfono', ask: '¿Un teléfono de contacto?', why: 'Opcional.', optional: true },
-    { key: 'email', label: 'Correo electrónico', ask: '¿Un correo electrónico?', why: 'Opcional.', optional: true },
-    { key: 'address', label: 'Dirección', ask: '¿Cuál es la dirección?', why: 'Opcional.', optional: true },
-    { key: 'notes', label: 'Notas generales', ask: '¿Alguna nota sobre esta organización?', why: 'Opcional.', optional: true }
-  ]);
+  function fieldStep(field, active) {
+    const type = field.type === 'bool' ? 'choose' : (field.type || 'text');
+    const step = {
+      key: field.key, type, title: field.title || field.label, ask: field.ask, when: active,
+      why: ctx => {
+        let now = '';
+        try {
+          if (field.current) now = field.current(ctx);
+          else {
+            const control = fieldControl(ctx, field);
+            now = control ? controlText(control) : '';
+          }
+        } catch { now = ''; }
+        if (now && now.length > 80) now = `${now.slice(0, 77)}…`;
+        return [textOf(field.why, ctx), now ? `Ahora: «${now}».` : ''].filter(Boolean).join(' ');
+      },
+      apply: async (ctx, raw) => {
+        const value = raw === EMPTY ? '' : raw;
+        if (field.set) return field.set(ctx, value);
+        const control = fieldControl(ctx, field);
+        if (field.type === 'bool') return D.set(control, value === 'yes');
+        return D.set(control, value == null ? '' : value);
+      }
+    };
+    if (field.type === 'bool') step.options = async () => [{ value: 'yes', label: field.yes || 'Sí' }, { value: 'no', label: field.no || 'No' }];
+    else if (field.options) step.options = field.options;
+    else if (type === 'date') step.options = dateChoices(field.more || []);
+    else if (type === 'choose' || type === 'multi') step.options = async ctx => D.options(fieldControl(ctx, field), { keepEmpty: field.keepEmpty });
+    if (field.keepEmpty && step.options) {
+      const load = step.options;
+      step.options = async ctx => ((await load(ctx)) || []).map(option => (option.value === '' ? { ...option, value: EMPTY } : option));
+    }
+    ['min', 'max', 'decimals', 'signed', 'currency'].forEach(name => { if (field[name] !== undefined) step[name] = field[name]; });
+    if (field.display) step.label = field.display;
+    if (field.optional) { step.optional = true; step.skipLabel = field.skipLabel || 'Dejarlo vacío'; }
+    return step;
+  }
 
-  const ACCOUNT_EDIT_FIELDS = [
-    { key: 'name', label: 'Nombre de cuenta', selector: () => D.top().querySelector('#account-name'), ask: '¿Cómo se llama la cuenta?', why: 'Por ejemplo «Banco Nación pesos».' },
-    { key: 'owner', label: 'Titular de la cuenta', type: 'choose', selector: () => D.top().querySelector('#account-owner'),
-      ask: '¿De quién es la cuenta?', why: 'El titular de la cuenta.',
-      options: async () => D.options(D.top().querySelector('#account-owner'), { keepEmpty: true }) },
-    { key: 'lastFour', label: 'Últimos 4 dígitos', selector: () => D.top().querySelector('#account-last-four'), ask: '¿Cuáles son los últimos 4 dígitos?', why: 'Solo 4 números.', optional: true, skipLabel: 'Borrar los dígitos' }
-  ];
+  // "¿Qué querés cambiar?" plus one question per field, asked only when it was picked (or became mandatory).
+  function editSteps(ctx, fields, { why } = {}) {
+    const list = fields.filter(Boolean);
+    const offered = list.filter(field => !field.offer || field.offer(ctx));
+    const steps = [{
+      key: 'fields', type: 'multi', ask: '¿Qué querés cambiar?',
+      why: c => [textOf(why, c), 'Elegí uno o más datos (por número o tocándolos). Solo te pregunto esos y el resto queda como está.'].filter(Boolean).join(' '),
+      options: async () => offered.map(field => ({ value: field.key, label: field.label, hint: textOf(field.note, ctx) })),
+      apply: async () => {},
+      label: value => (value || []).map(key => (list.find(field => field.key === key) || {}).label || key).join(', ')
+    }];
+    list.forEach(field => {
+      const active = c => (picked(c, field.key) && (!field.offer || field.offer(c))) || Boolean(field.need && field.need(c));
+      steps.push(fieldStep(field, active));
+      if (field.follow) {
+        field.follow(ctx).forEach(extra => steps.push({ ...extra, when: c => active(c) && field.key in c.a && (!extra.when || extra.when(c)) }));
+      }
+    });
+    return steps;
+  }
 
-  const CATEGORY_EDIT_FIELDS = [
-    { key: 'name', label: 'Nombre', ask: '¿Cómo se llama la categoría?', why: 'Por ejemplo «Mantenimiento» o «Seguros».' },
-    { key: 'parent', label: 'Categoría padre', type: 'choose', ask: '¿Va dentro de otra categoría?', why: 'Si la ponés dentro de otra, suma en esa categoría.',
-      options: async () => D.options(D.field(D.top(), 'Categoría padre'), { keepEmpty: true }) }
-  ];
+  // Summary of an edit case: every answered question that has a title, in the order they were asked.
+  const editSummaryLines = ctx => (ctx.flow.steps(ctx) || [])
+    .filter(step => step.title && step.key in ctx.a && (!step.when || step.when(ctx)))
+    .map(step => `${step.title}: ${ctx.labels[step.key]}`);
 
-  const TX_EDIT_FIELDS = [
-    { key: 'title', label: 'Título', selector: () => D.top().querySelector('#transaction-title'), ask: '¿Qué título le ponés?', why: 'Si lo dejás vacío en la app se usa el nombre de la categoría.' },
-    { key: 'amount', label: 'Monto', type: 'money', selector: () => D.top().querySelector('#transaction-amount'), ask: '¿Cuál es el importe?', why: 'El monto del movimiento.' },
-    { key: 'date', label: 'Fecha', type: 'date', selector: () => D.top().querySelector('#transaction-date'), ask: '¿Qué día fue?', why: 'La fecha del movimiento.' },
-    { key: 'comments', label: 'Comentarios', selector: () => D.top().querySelector('#transaction-comments'), ask: '¿Querés dejar un comentario?', why: 'Opcional.', optional: true, skipLabel: 'Borrar el comentario' }
-  ];
-
+  const editFinalNote = 'La app no guarda una copia de los valores anteriores: si algo queda mal, hay que volver a editarlo.';
   const ENTITY_ROLE_TITLES = { tenant: 'Inquilino', owner: 'Titular', provider: 'Proveedor' };
 
   const accountLabel = async (ctx, id) => {
@@ -1778,173 +1779,354 @@ const AssistantFlows = (() => {
   });
 
   // ── Editar: correcting an already loaded record ──
-  // Each case opens the real edit window of the record, asks which data to change and only asks those. It ends with
-  // the screen's own save button, so the same rules and validations apply. Editing does not keep the previous values,
-  // so these cases are marked `final` and the summary warns about it before the person confirms.
-  const editFinalNote = 'La app no guarda una copia de los valores anteriores: si algo queda mal, hay que volver a editarlo.';
+  // Every object of the app has its case. Each one opens the real edit window of the record, asks which data to
+  // change and only asks those; it ends with the screen's own save button, so the same rules and validations apply.
+  // Editing does not keep the previous values, so these cases are `final` and the summary warns about it.
+  const editKeywords = words => words.flatMap(word => [`editar ${word}`, `modificar ${word}`, `corregir ${word}`, `cambiar ${word}`, `actualizar datos ${word}`]);
+  const editFlow = definition => flow({ group: 'edit', final: true, edits: true, finalNote: editFinalNote, ...definition });
 
-  const obligationHasPayments = ctx => {
-    const item = (ctx.cache.obligations || []).find(entry => entry.id === ctx.a.obligation);
-    return Boolean(item && (item.occurrences || []).some(occurrence => Number(occurrence.totalPaid) > 0));
+  // ── Bienes ──
+
+  const ownerName = (ctx, id) => ((ctx.cache.owners || []).find(item => item.id === id) || {}).name || 'Titular';
+  const ownerRows = () => $$('[data-owner-row]', D.top());
+  const obligationRowSelect = id => D.top() && D.top().querySelector(`[data-obligation-row="${CSS.escape(id)}"] select`);
+
+  async function setAssetOwners(ids) {
+    const dialog = D.top();
+    while (ownerRows().length < ids.length) await D.click(D.button(dialog, 'Agregar titular'));
+    while (ownerRows().length > ids.length) {
+      const rows = ownerRows();
+      await D.click(D.button(rows[rows.length - 1], 'Quitar'));
+    }
+    ownerRows().forEach((row, index) => D.set(row.querySelector('select'), ids[index]));
+  }
+
+  // Holders of the asset: who they are and, when there is more than one, the percentage of each (they add up to 100).
+  const ownersField = {
+    key: 'owners', label: 'Titulares', type: 'multi',
+    ask: '¿Quiénes son los titulares? Podés elegir más de uno.',
+    why: 'Si elegís más de uno, después te pido el porcentaje de cada uno (entre todos tiene que dar 100%).',
+    note: 'Si son varios, te pido el porcentaje de cada uno',
+    options: async () => D.options(ownerRows()[0] && ownerRows()[0].querySelector('select')),
+    current: () => ownerRows().map(row => controlText(row.querySelector('select'))).filter(Boolean).join(', '),
+    set: async (ctx, value) => setAssetOwners(value),
+    display: (value, ctx) => value.map(id => ownerName(ctx, id)).join(', '),
+    follow: ctx => ((ctx.a.owners || []).length > 1 ? ctx.a.owners : []).map((id, index, all) => ({
+      key: `share.${id}`, type: 'number', decimals: true, min: 0.01, max: 100, title: `Porcentaje de ${ownerName(ctx, id)}`,
+      ask: `¿Qué porcentaje tiene ${ownerName(ctx, id)}?`,
+      why: c => {
+        const used = all.slice(0, index).reduce((total, other) => total + Number(c.a[`share.${other}`] || 0), 0);
+        return `Solo el número, por ejemplo 50. Entre todos tiene que sumar 100%${index ? ` (ya asignaste ${Math.round(used * 100) / 100}%)` : ''}.`;
+      },
+      apply: async (c, value) => {
+        if (index === all.length - 1) {
+          const total = all.reduce((sum, other) => sum + Number(other === id ? value : c.a[`share.${other}`] || 0), 0);
+          if (Math.abs(total - 100) > 0.01) throw new Error(`Los porcentajes tienen que sumar 100% y ahora suman ${Math.round(total * 100) / 100}%. Escribí el que corresponde o tocá «Deshacer última acción» para corregir los anteriores.`);
+        }
+        D.set(ownerRows()[index].querySelector('input[aria-label="Porcentaje"]'), String(value));
+      },
+      label: value => `${value}%`
+    }))
   };
 
-  const OBL_EDIT_FIELDS = [
-    { key: 'title', label: 'Nombre', ask: '¿Cómo se llama la cuenta a pagar?', why: 'El nombre que ves en la lista, por ejemplo «Luz Edenor».' },
-    { key: 'amount', label: 'Importe estimado', type: 'money', ask: '¿Cuál es el importe estimado?', why: 'El monto que se espera pagar en cada vencimiento.' },
-    { key: 'notes', label: 'Notas', ask: '¿Querés dejar una nota?', why: 'Opcional. Podés borrar la que estaba.', optional: true, skipLabel: 'Borrar la nota' }
-  ];
+  // "A cargo de" of each obligation listed in the asset (or rental) window: the owner or the tenant pays it.
+  const responsibleObligations = ctx => ((rec(ctx) || {}).obligations || []).filter(item => ['owner', 'tenant'].includes(item.responsibilityType));
+  const responsibilityField = {
+    key: 'responsibilities', label: 'Quién paga cada obligación', type: 'multi',
+    offer: ctx => responsibleObligations(ctx).length > 0,
+    note: 'Titular o inquilino',
+    ask: '¿De qué obligaciones querés cambiar quién las paga?',
+    why: 'Podés ponerlas a cargo del titular o del inquilino. Solo se pueden poner a cargo del inquilino si el bien tiene un alquiler vigente. Las compartidas no se cambian acá.',
+    options: async ctx => responsibleObligations(ctx).map(item => ({ value: item.id, label: item.title || item.providerName || 'Obligación', hint: item.responsibilityType === 'tenant' ? 'Hoy: inquilino' : 'Hoy: titular' })),
+    set: async () => {},
+    display: (value, ctx) => value.map(id => (responsibleObligations(ctx).find(item => item.id === id) || {}).title || id).join(', '),
+    follow: ctx => (ctx.a.responsibilities || []).map(id => {
+      const name = (responsibleObligations(ctx).find(item => item.id === id) || {}).title || 'la obligación';
+      return {
+        key: `resp.${id}`, type: 'choose', title: `Paga «${name}»`, ask: `¿Quién paga «${name}»?`,
+        why: 'Si elegís inquilino, el inquilino la paga y vos la resolvés cuando te traiga el comprobante.',
+        options: async () => D.options(obligationRowSelect(id)),
+        apply: async (c, value) => D.set(obligationRowSelect(id), value)
+      };
+    })
+  };
 
-  flow({
-    id: 'asset.edit', group: 'asset', final: true, title: 'Editar un bien',
-    hint: 'Corregir o completar los datos de una propiedad o vehículo',
-    keywords: ['editar bien', 'editar propiedad', 'modificar bien', 'modificar propiedad', 'corregir bien', 'cambiar datos del bien', 'editar inmueble', 'editar auto', 'numero de escritura', 'numero de matricula', 'fecha de final de obra'],
+  const assetFields = ctx => {
+    const record = rec(ctx) || {};
+    const optionalText = (key, label, ask, why) => ({ key, label, ask, why, optional: true, skipLabel: 'Borrar el dato' });
+    const optionalDate = (key, label, ask, why) => ({ key, label, type: 'date', ask, why: `${why} Escribila como día-mes-año.`, optional: true, skipLabel: 'Borrar la fecha' });
+    const common = [{ key: 'title', label: 'Título', ask: '¿Qué título querés ponerle?', why: 'El nombre con el que aparece en la lista.' }];
+    const typed = record.type === 'movable' ? [
+      optionalText('brand', 'Marca', '¿Qué marca y modelo es?', 'Opcional.'),
+      optionalText('plate', 'Dominio', '¿Cuál es la patente (dominio)?', 'Opcional.'),
+      optionalText('mileage', 'KMs', '¿Cuántos kilómetros tiene?', 'Opcional.'),
+      optionalText('color', 'Color', '¿De qué color es?', 'Opcional.')
+    ] : [
+      { key: 'propertyKind', label: 'Tipo', type: 'choose', ask: '¿Qué tipo de inmueble es?', why: 'Si el tipo que necesitás no está, agregalo desde la ventana con «Agregar tipo…».',
+        options: async () => D.options(D.field(D.top(), 'Tipo')).filter(item => item.value !== '__add-kind__') },
+      optionalText('characteristics', 'Características', '¿Qué características tiene?', 'Opcional. Lo que escribas reemplaza lo anterior.'),
+      optionalText('location', 'Ubicación', '¿Dónde queda?', 'Opcional. La dirección del inmueble.'),
+      { key: 'coveredAreaM2', label: 'Superficie cubierta (m²)', type: 'number', min: 0, ask: '¿Cuántos m² cubiertos tiene?', why: 'Solo el número entero, sin «m²».', optional: true, skipLabel: 'Borrar el dato' },
+      { key: 'freeAreaM2', label: 'Superficie libre (m²)', type: 'number', min: 0, ask: '¿Cuántos m² libres tiene?', why: 'Solo el número entero, sin «m²».', optional: true, skipLabel: 'Borrar el dato' },
+      optionalText('cadastralId', 'Identificación catastral', '¿Cuál es la identificación catastral?', 'Opcional. Hasta 100 caracteres.'),
+      optionalText('deedNumber', 'Número de escritura', '¿Cuál es el número de escritura?', 'Opcional. Hasta 100 caracteres.'),
+      optionalDate('deedDate', 'Fecha de escritura', '¿Cuál es la fecha de la escritura?', 'Opcional.'),
+      optionalText('registryNumber', 'Número de matrícula', '¿Cuál es el número de matrícula?', 'Opcional. Hasta 100 caracteres.'),
+      optionalDate('constructionEndDate', 'Fecha de final de obra', '¿Cuándo terminó la obra?', 'Opcional.'),
+      { ...optionalDate('constructionDate', 'Fecha de construcción', '¿Cuándo se construyó?', 'Opcional. Se usa para calcular la antigüedad y no puede ser una fecha futura.'), note: 'No puede ser futura' },
+      responsibilityField
+    ];
+    return [ownersField, ...common, ...typed, optionalText('notes', 'Notas', '¿Qué querés anotar?', 'Opcional. Lo que escribas reemplaza las notas anteriores.')];
+  };
+
+  editFlow({
+    id: 'asset.edit', title: 'Editar un bien',
+    hint: 'Una propiedad o un vehículo: titulares, datos, escritura, notas…',
+    keywords: [...editKeywords(['bien', 'propiedad', 'inmueble', 'auto', 'vehiculo', 'mueble']), 'cambiar datos del bien', 'numero de escritura', 'numero de matricula', 'fecha de final de obra', 'cambiar titular del bien', 'porcentaje de titularidad'],
     intro: 'Vamos a editar un bien. Abro su ficha para editar y me decís qué datos cambiar: solo completo esos y dejo el resto como está. No se guarda nada hasta que confirmes.',
     start: async () => D.go('/assets'),
-    steps: ctx => {
-      const asset = (ctx.cache.assets || []).find(item => item.id === ctx.a.asset) || { type: 'immovable' };
-      return [{
-        key: 'asset', type: 'choose', ask: '¿Qué bien querés editar?', why: 'Te abro su ficha y marco el botón «Editar».',
-        options: async () => (await assets(ctx)).map(item => ({
-          value: item.id, label: item.name,
-          hint: [item.location, item.propertyKind || item.brand].filter(Boolean).join(' · ')
-        })),
-        apply: async (c, value) => {
-          const card = await focusAssetCard(value);
-          await D.click(D.button(card, 'Editar'));
-          await D.dialog('Editar bien', 12000);
-        }
-      }, ...editSteps(ASSET_EDIT_FIELDS(asset))];
-    },
-    summary: ctx => {
-      const asset = (ctx.cache.assets || []).find(item => item.id === ctx.a.asset) || {};
-      return { title: `Voy a editar «${asset.name || ''}»`, lines: editSummaryLines(ctx, ASSET_EDIT_FIELDS(asset)) };
-    },
-    finalNote: editFinalNote,
+    steps: ctx => [{
+      key: 'asset', type: 'choose', ask: '¿Qué bien querés editar?', why: 'Te abro su ficha y marco el botón «Editar».',
+      options: async () => (await assets(ctx)).map(item => ({
+        value: item.id, label: item.name,
+        hint: [item.type === 'movable' ? 'Mueble' : 'Inmueble', item.location, item.brand].filter(Boolean).join(' · ')
+      })),
+      empty: 'Todavía no hay bienes cargados.',
+      apply: async (c, value) => {
+        c.cache.record = await API.assets.get(value);
+        await owners(c);
+        const card = await focusAssetCard(value);
+        await D.click(D.button(card, 'Editar'));
+        await D.dialog('Editar bien', 12000);
+      }
+    }, ...editSteps(ctx, assetFields(ctx), { why: 'La clasificación (mueble o inmueble) no se puede cambiar.' })],
+    summary: ctx => ({ title: `Voy a editar «${ctx.labels.asset || ''}»`, lines: editSummaryLines(ctx), note: 'La app pide confirmar los cambios del bien: lo confirmo por vos cuando digas «Sí, guardar».' }),
     // Two-step save on the asset screen: "Guardar cambios" shows the confirmation, then "Confirmar y guardar" saves.
     commit: async () => {
       const dialog = D.top();
       await D.click($$('.modal-footer button, button', dialog).find(item => item.textContent.trim() === 'Guardar cambios'));
-      const confirm = await D.until(() => dialog.querySelector('[data-save-confirm] button'), 8000, 'No apareció la confirmación para guardar el bien.');
+      const confirm = await D.until(() => dialog.querySelector('[data-save-confirm] button'), 8000, D.errorText(dialog) || 'No apareció la confirmación para guardar el bien.');
       await D.click(confirm);
       return { dialog };
     },
     success: () => 'Listo: guardé los cambios del bien.'
   });
 
-  const entityEditFlow = (role, section, noun, keywords) => flow({
-    id: `entity.${role}.edit`, group: 'setup', final: true, title: `Editar ${noun.toLowerCase()}`,
-    hint: role === 'tenant' ? 'Corregir los datos de alguien que alquila' : role === 'owner' ? 'Corregir los datos del dueño de bienes o cuentas' : 'Corregir los datos de un proveedor',
+  // ── Inquilinos, titulares y proveedores ──
+
+  const ENTITY_ROLES = [['owner', 'Propietario (titular)'], ['tenant', 'Inquilino'], ['provider', 'Proveedor'], ['payment_responsible', 'Responsable de pago'], ['other', 'Otro']];
+  const entityKind = ctx => ctx.a.kind || ((rec(ctx) || {}).kind === 'person' ? 'person' : 'entity');
+  const kindChangedTo = (ctx, kind) => ctx.a.kind === kind && ((rec(ctx) || {}).kind === 'person' ? 'person' : 'entity') !== kind;
+  const entityRoles = ctx => ctx.a.roles || (rec(ctx) || {}).roles || [];
+  const roleBox = value => D.top().querySelector(`[data-role-option="${value}"]`);
+  const categoryBoxes = () => $$('.category-multiselect input[type="checkbox"]', D.top());
+
+  const entityFields = role => [
+    { key: 'kind', label: 'Tipo (persona u organización)', type: 'choose', control: () => D.field(D.top(), 'Tipo'),
+      ask: '¿Es una persona o una organización?', why: 'Si cambia el tipo, te pido los datos obligatorios del tipo nuevo.',
+      note: 'Si cambia, te pido los datos del tipo nuevo',
+      options: async () => [{ value: 'person', label: 'Persona' }, { value: 'entity', label: 'Organización' }] },
+    { key: 'firstName', label: 'Nombre', ask: '¿Cuál es el nombre?', why: 'Solo el nombre de pila.', offer: c => entityKind(c) === 'person', need: c => kindChangedTo(c, 'person') },
+    { key: 'lastName', label: 'Apellido', ask: '¿Y el apellido?', why: 'Es obligatorio para las personas.', offer: c => entityKind(c) === 'person', need: c => kindChangedTo(c, 'person') },
+    { key: 'dni', label: 'DNI', ask: '¿Cuál es el DNI?', why: 'Solo números y puntos.', optional: true, skipLabel: 'Borrar el DNI', offer: c => entityKind(c) === 'person' },
+    { key: 'business', label: 'Razón social', ask: '¿Cuál es la razón social?', why: 'El nombre de la organización.', offer: c => entityKind(c) === 'entity', need: c => kindChangedTo(c, 'entity') },
+    { key: 'taxId', label: 'CUIL/CUIT', ask: '¿Cuál es el CUIT?', why: 'Opcional.', optional: true, skipLabel: 'Borrar el CUIT', offer: c => entityKind(c) === 'entity' },
+    { key: 'phone', label: 'Teléfono', ask: '¿Cuál es el teléfono?', why: 'Opcional.', optional: true, skipLabel: 'Borrar el teléfono' },
+    { key: 'email', label: 'Correo electrónico', ask: '¿Cuál es el correo electrónico?', why: 'Opcional. Tiene que ser un correo válido.', optional: true, skipLabel: 'Borrar el correo' },
+    { key: 'address', label: 'Dirección', ask: '¿Cuál es la dirección?', why: 'Opcional.', optional: true, skipLabel: 'Borrar la dirección', offer: c => entityKind(c) === 'entity' },
+    { key: 'roles', label: 'Roles', type: 'multi', ask: '¿Qué roles tiene? Elegí todos los que correspondan.',
+      why: `Un mismo registro puede tener varios roles. Si le quitás el rol ${ENTITY_ROLE_TITLES[role].toLowerCase()}, deja de aparecer en esta lista.`,
+      note: 'Propietario, inquilino, proveedor…',
+      options: async () => ENTITY_ROLES.map(([value, label]) => ({ value, label })),
+      current: c => (rec(c) ? (rec(c).roles || []).map(value => (ENTITY_ROLES.find(item => item[0] === value) || [value, value])[1]).join(', ') : ''),
+      set: async (c, value) => ENTITY_ROLES.forEach(([key]) => D.set(roleBox(key), value.includes(key))),
+      display: value => value.map(key => (ENTITY_ROLES.find(item => item[0] === key) || [key, key])[1]).join(', ') },
+    { key: 'categories', label: 'Categorías de gasto', type: 'multi', ask: '¿Qué categorías de gasto le corresponden?',
+      why: 'Se usan para sugerir la categoría cuando cargás un gasto de este proveedor. Una organización proveedora necesita al menos una.',
+      offer: c => entityRoles(c).includes('provider'),
+      need: c => entityRoles(c).includes('provider') && !((rec(c) || {}).roles || []).includes('provider') && entityKind(c) === 'entity',
+      options: async () => categoryBoxes().map(box => ({ value: box.value, label: box.parentElement.textContent.trim() })),
+      current: () => categoryBoxes().filter(box => box.checked).map(box => box.parentElement.textContent.trim()).join(', '),
+      set: async (c, value) => categoryBoxes().forEach(box => D.set(box, value.includes(box.value))) },
+    { key: 'notes', label: 'Notas generales', ask: '¿Qué querés anotar?', why: 'Opcional. Lo que escribas reemplaza las notas anteriores.', optional: true, skipLabel: 'Borrar las notas' }
+  ];
+
+  const entityEditFlow = (role, section, noun, keywords) => editFlow({
+    id: `entity.${role}.edit`, title: `Editar un ${noun.toLowerCase()}`,
+    hint: role === 'tenant' ? 'Datos, contacto o roles de alguien que alquila' : role === 'owner' ? 'Datos del dueño de bienes o cuentas' : 'Datos, roles o categorías de un proveedor',
     keywords,
-    intro: `Vamos a editar ${noun.toLowerCase()}. Abro su ficha en Configuración y me decís qué datos cambiar.`,
+    intro: `Vamos a editar un ${noun.toLowerCase()}. Abro su ficha en Configuración y me decís qué datos cambiar.`,
     start: async () => D.go(`/settings?section=${section}`),
-    steps: ctx => {
-      const entity = (ctx.cache.owners || []).find(item => item.id === ctx.a.entity) || null;
-      return [{
-        key: 'entity', type: 'choose', ask: '¿A quién querés editar?', why: 'Marco su ficha y abro «Editar».',
-        options: async () => (await owners(ctx)).filter(item => (item.roles || ['owner']).includes(role))
-          .map(item => ({ value: item.id, label: item.name, hint: item.kind === 'entity' ? 'Organización' : 'Persona' })),
-        empty: 'No hay registros para editar con este rol. Primero agregá uno.',
-        apply: async (c, value) => {
-          const card = await D.until(() => $(`article[data-entity-id="${CSS.escape(value)}"]`), 8000, 'No encontré la ficha de esta persona.');
-          D.focus(card);
-          await D.click(D.button(card, 'Editar'));
-          await D.dialog(`Editar ${ENTITY_ROLE_TITLES[role]}`, 10000);
-        }
-      }, ...editSteps(ENTITY_EDIT_FIELDS(entity))];
-    },
-    summary: ctx => {
-      const entity = (ctx.cache.owners || []).find(item => item.id === ctx.a.entity) || null;
-      return { title: `Voy a editar «${ctx.labels.entity || ''}»`, lines: editSummaryLines(ctx, ENTITY_EDIT_FIELDS(entity)) };
-    },
-    finalNote: editFinalNote,
+    steps: ctx => [{
+      key: 'entity', type: 'choose', ask: '¿A quién querés editar?', why: 'Marco su ficha y abro «Editar».',
+      options: async () => (await owners(ctx)).filter(item => (item.roles || ['owner']).includes(role))
+        .map(item => ({ value: item.id, label: item.name, hint: item.kind === 'person' ? 'Persona' : 'Organización' })),
+      empty: `No hay ningún ${noun.toLowerCase()} cargado todavía.`,
+      apply: async (c, value) => {
+        c.cache.record = (await owners(c)).find(item => item.id === value) || null;
+        const card = await D.until(() => $(`article[data-entity-id="${CSS.escape(value)}"]`), 8000, 'No encontré la ficha en la pantalla.');
+        D.focus(card);
+        await D.click(D.button(card, 'Editar'));
+        await D.dialog(`Editar ${ENTITY_ROLE_TITLES[role]}`, 10000);
+      }
+    }, ...editSteps(ctx, entityFields(role))],
+    summary: ctx => ({ title: `Voy a editar «${ctx.labels.entity || ''}»`, lines: editSummaryLines(ctx) }),
     commit: clickSave('Guardar cambios'),
     success: () => 'Listo: guardé los cambios del registro.'
   });
 
-  entityEditFlow('tenant', 'tenants', 'Inquilino', ['editar inquilino', 'modificar inquilino', 'corregir inquilino', 'cambiar datos del inquilino', 'editar tenant']);
-  entityEditFlow('owner', 'owners', 'Titular', ['editar titular', 'modificar titular', 'corregir titular', 'cambiar datos del titular', 'editar propietario', 'modificar propietario']);
-  entityEditFlow('provider', 'providers', 'Proveedor', ['editar proveedor', 'modificar proveedor', 'corregir proveedor', 'cambiar datos del proveedor']);
+  entityEditFlow('tenant', 'tenants', 'Inquilino', [...editKeywords(['inquilino', 'tenant', 'locatario']), 'cambiar datos del inquilino', 'telefono del inquilino']);
+  entityEditFlow('owner', 'owners', 'Titular', [...editKeywords(['titular', 'propietario', 'dueno']), 'cambiar datos del titular']);
+  entityEditFlow('provider', 'providers', 'Proveedor', [...editKeywords(['proveedor', 'empresa de servicio']), 'cambiar datos del proveedor', 'categorias del proveedor']);
 
-  flow({
-    id: 'account.edit', group: 'setup', final: true, title: 'Editar una cuenta',
-    hint: 'Cambiar el nombre, el titular o los últimos 4 dígitos',
-    keywords: ['editar cuenta', 'modificar cuenta', 'cambiar nombre de cuenta', 'renombrar cuenta', 'cambiar titular de la cuenta', 'ultimos 4 digitos'],
-    intro: 'Vamos a editar una cuenta. Abro su ficha en Configuración y me decís qué cambiar.',
-    start: async () => D.go('/settings?section=accounts'),
+  // ── Alquileres ──
+
+  const declarationModalities = ctx => (((rec(ctx) || {}).declaration || {}).modalities || []).filter(item => ['active', 'draft'].includes(item.status)).map(item => item.kind);
+  const rentalModalities = ctx => ctx.a.modalities || declarationModalities(ctx);
+  const modalityBox = kind => D.top().querySelector(`fieldset[data-modality="${kind}"]`);
+  const addedModality = (ctx, kind) => rentalModalities(ctx).includes(kind) && !declarationModalities(ctx).includes(kind);
+
+  async function setModalities(value) {
+    for (const [kind] of MODALITIES) {
+      const box = D.top().querySelector(`[data-modality-check="${kind}"]`);
+      if (value.includes(kind)) { D.set(box, true); continue; }
+      if (!box.checked) continue;
+      D.set(box, false);
+      // A modality with data asks before discarding it: the person already chose to remove it.
+      const discard = D.button(modalityBox(kind), 'Descartar datos');
+      if (discard) await D.click(discard);
+    }
+  }
+
+  const modalityFields = ([kind, title]) => {
+    const offer = c => rentalModalities(c).includes(kind);
+    const control = label => () => D.field(modalityBox(kind), label);
+    const fields = [
+      { key: `${kind}.start`, label: `${title}: fecha de inicio`, type: 'date', control: control(`Fecha de inicio (${title})`), offer, need: c => addedModality(c, kind),
+        ask: `${title}: ¿desde qué fecha empieza?`, why: 'Los cobros vencen todos los meses el mismo día que esta fecha.' },
+      { key: `${kind}.end`, label: `${title}: fecha de finalización`, type: 'date', control: control(`Fecha de finalización (${title})`), offer,
+        ask: `${title}: ¿hasta cuándo dura?`, why: 'Si no tiene fecha de fin, elegí «Sin fecha de fin».', optional: true, skipLabel: 'Sin fecha de fin' },
+      { key: `${kind}.currency`, label: `${title}: moneda`, type: 'choose', control: control(`Moneda (${title})`), offer, need: c => addedModality(c, kind),
+        ask: `${title}: ¿en qué moneda se cobra?`, why: 'El monto no se convierte: se interpreta en la moneda nueva.' },
+      { key: `${kind}.amount`, label: `${title}: monto original`, type: 'money', control: control(`Monto original (${title})`), offer, need: c => addedModality(c, kind),
+        currency: c => c.a[`${kind}.currency`] || (D.top() && controlText(D.field(modalityBox(kind), `Moneda (${title})`))) || 'ARS',
+        ask: `${title}: ¿cuál es el monto original por mes?`, why: 'El monto del contrato. Para registrar un aumento usá «Actualizar el monto del alquiler».' }
+    ];
+    if (kind === 'locacion') {
+      fields.push({ key: `${kind}.iva`, label: `${title}: IVA (%)`, type: 'number', decimals: true, min: 0, max: 100, control: control('IVA (%)'), offer,
+        ask: '¿Qué porcentaje de IVA lleva?', why: 'Solo el número, por ejemplo 21. Si no lleva IVA, elegí «Sin IVA».', optional: true, skipLabel: 'Sin IVA' });
+    }
+    fields.push(
+      { key: `${kind}.frequency`, label: `${title}: frecuencia de ajuste`, type: 'number', min: 1, control: control(`Frecuencia de ajuste en meses (${title})`), offer,
+        ask: `${title}: ¿cada cuántos meses se ajusta?`, why: 'Solo el número de meses, por ejemplo 3.', optional: true, skipLabel: 'No se ajusta' },
+      { key: `${kind}.criterion`, label: `${title}: criterio de ajuste`, control: control(`Criterio de ajuste (${title})`), offer,
+        ask: `${title}: ¿con qué criterio se ajusta?`, why: 'Por ejemplo «ICL» o «IPC». Hasta 120 caracteres.', optional: true, skipLabel: 'Sin criterio' }
+    );
+    return fields;
+  };
+
+  const rentalFields = () => [
+    { key: 'tenants', label: 'Inquilinos', type: 'multi', control: () => D.field(D.top(), 'Inquilino'),
+      ask: '¿Quiénes alquilan? Podés elegir más de una persona.', why: 'Los titulares del inmueble no aparecen: nadie puede alquilarse su propio bien.',
+      display: (value, c) => value.map(id => ownerName(c, id)).join(', ') },
+    { key: 'modalities', label: 'Tipos de contrato', type: 'multi',
+      ask: '¿Qué tipos de contrato tiene? Elegí todos los que estén vigentes.',
+      why: 'Si agregás uno, te pido su fecha de inicio, moneda y monto. Si quitás uno que tiene datos, esos datos se descartan.',
+      note: 'Locación, comodato o mutuo',
+      options: async () => MODALITIES.map(([value, label]) => ({ value, label })),
+      current: c => declarationModalities(c).map(modalityTitle).join(' + '),
+      set: async (c, value) => setModalities(value),
+      display: value => value.map(modalityTitle).join(' + ') },
+    ...MODALITIES.flatMap(modalityFields),
+    responsibilityField,
+    { key: 'notes', label: 'Notas', control: () => D.field(D.top(), 'Notas'), ask: '¿Qué querés anotar en el alquiler?', why: 'Opcional. Lo que escribas reemplaza las notas anteriores.', optional: true, skipLabel: 'Borrar las notas' }
+  ];
+
+  editFlow({
+    id: 'rent.edit', title: 'Editar un alquiler',
+    hint: 'Inquilinos, contratos, fechas, montos o quién paga cada cosa',
+    keywords: [...editKeywords(['alquiler', 'contrato de alquiler', 'declaracion de alquiler', 'contrato']), 'cambiar inquilino del alquiler', 'cambiar fecha del contrato'],
+    intro: 'Vamos a editar un alquiler vigente. Abro su ficha y la declaración de alquiler, y me decís qué cambiar. Los meses que todavía no se cobraron se vuelven a generar con los datos nuevos; los cobrados no cambian.',
+    start: async () => D.go('/assets'),
     steps: ctx => [{
-      key: 'account', type: 'choose', ask: '¿Qué cuenta querés editar?', why: 'Marco la tarjeta de la cuenta y abro «Editar».',
-      options: async () => (await accounts(ctx)).map(item => ({
-        value: item.id, label: item.name,
-        hint: [item.currency, item.lastFour ? `dígitos ${item.lastFour}` : ''].filter(Boolean).join(' · ')
-      })),
+      key: 'asset', type: 'choose', ask: '¿De qué inmueble es el alquiler?', why: 'Te muestro los inmuebles con un alquiler vigente.',
+      options: async () => (await assets(ctx)).filter(item => item.type === 'immovable' && item.activeDeclarationId)
+        .map(item => ({ value: item.id, label: item.name, hint: item.location || '' })),
+      empty: 'No hay alquileres vigentes. Para cargar uno, elegí «Declarar un alquiler».',
       apply: async (c, value) => {
-        const card = await D.until(() => $(`article.settings-card[data-account-id="${CSS.escape(value)}"]`), 8000, 'No encontré la tarjeta de la cuenta.');
-        D.focus(card);
-        await D.click(D.button(card, 'Editar'));
-        await D.dialog('Editar cuenta', 8000);
+        c.cache.record = await API.assets.get(value);
+        await owners(c);
+        const dialog = await openRentalWindow(c, value, 'resumen');
+        const button = D.button(dialog, 'Editar alquiler');
+        if (!button) throw new Error('Este alquiler no se puede editar desde su ficha.');
+        await D.click(button);
+        await D.dialog('Declaración de alquiler', 12000);
       }
-    }, ...editSteps(ACCOUNT_EDIT_FIELDS)],
-    summary: ctx => ({ title: 'Voy a editar la cuenta', lines: [`Cuenta: ${ctx.labels.account}`, ...editSummaryLines(ctx, ACCOUNT_EDIT_FIELDS)] }),
-    finalNote: editFinalNote,
-    commit: clickSave('Guardar cuenta'),
-    success: () => 'Listo: guardé los cambios de la cuenta.'
+    }, ...editSteps(ctx, rentalFields(), { why: 'Para registrar un aumento usá «Actualizar el monto del alquiler»; para terminarlo, «Terminar un alquiler».' })],
+    summary: ctx => ({ title: `Voy a editar el alquiler de «${ctx.labels.asset || ''}»`, lines: editSummaryLines(ctx), note: 'Los meses sin cobrar se vuelven a generar con estos datos. La app pide confirmar y lo confirmo por vos cuando digas «Sí, guardar».' }),
+    commit: async () => {
+      const dialog = D.top();
+      await D.click($$('.modal-footer button, button', dialog).find(item => item.textContent.trim() === 'Guardar cambios'));
+      const confirm = await D.until(() => dialog.querySelector('[data-save-confirm] button') || (D.errorText(dialog) ? 'error' : null), 8000, 'No apareció la confirmación para guardar el alquiler.');
+      if (confirm === 'error') return { dialog };
+      await D.click(confirm);
+      return { dialog };
+    },
+    success: () => 'Listo: guardé los cambios del alquiler.'
   });
 
-  flow({
-    id: 'category.edit', group: 'setup', final: true, title: 'Editar una categoría',
-    hint: 'Cambiar el nombre o la categoría padre',
-    keywords: ['editar categoria', 'renombrar categoria', 'cambiar nombre de categoria', 'mover categoria', 'cambiar categoria padre', 'modificar categoria'],
-    intro: 'Vamos a editar una categoría. Abro su ficha en Configuración y me decís qué cambiar.',
-    start: async () => D.go('/settings?section=categories'),
-    steps: ctx => [{
-      key: 'category', type: 'choose', ask: '¿Qué categoría querés editar?', why: 'Marco la categoría y abro el lápiz de edición.',
-      options: async () => (await cached(ctx, 'categories', () => API.categories.list())).map(item => ({ value: item.id, label: item.nombre })),
-      apply: async (c, value) => {
-        const item = await D.until(() => $(`li[data-category-id="${CSS.escape(value)}"]`), 8000, 'No encontré la categoría en la pantalla.');
-        D.focus(item);
-        await D.click(item.querySelector('button[title="Editar"]'));
-        await D.dialog('Editar categoría', 8000);
-      }
-    }, ...editSteps(CATEGORY_EDIT_FIELDS)],
-    summary: ctx => ({ title: 'Voy a editar la categoría', lines: [`Categoría: ${ctx.labels.category}`, ...editSummaryLines(ctx, CATEGORY_EDIT_FIELDS)] }),
-    finalNote: editFinalNote,
-    commit: clickSave('Guardar'),
-    success: () => 'Listo: guardé los cambios de la categoría.'
-  });
+  // ── Obligaciones y vencimientos ──
 
-  flow({
-    id: 'obl.edit', group: 'obl', final: true, title: 'Editar una cuenta a pagar (obligación)',
-    hint: 'Corregir el nombre, el importe estimado o las notas',
-    keywords: ['editar obligacion', 'editar cuenta a pagar', 'modificar obligacion', 'corregir importe', 'cambiar importe estimado', 'editar impuesto', 'editar servicio', 'cambiar nombre de la obligacion'],
-    intro: 'Vamos a editar una obligación (una cuenta, impuesto o servicio a pagar). Abro su ficha y me decís qué cambiar. Si ya tiene pagos, te pido desde qué fecha se aplican los cambios.',
+  const obligationHasPayments = ctx => {
+    const item = rec(ctx);
+    return Boolean(item && (item.occurrences || []).some(occurrence => Number(occurrence.totalPaid) > 0));
+  };
+  const obligationCurrency = ctx => ctx.a.currency || (D.top() && D.field(D.top(), 'Moneda') ? D.field(D.top(), 'Moneda').value : (rec(ctx) || {}).currencyCode) || 'ARS';
+
+  const obligationFields = () => [
+    { key: 'title', label: 'Nombre', ask: '¿Cómo se llama la obligación?', why: 'El nombre que ves en la lista, por ejemplo «Luz Edenor».' },
+    { key: 'type', label: 'Tipo', type: 'choose', ask: '¿De qué tipo es?', why: 'Impuesto, servicio, expensas, seguro…' },
+    { key: 'asset', label: 'Bien', type: 'choose', keepEmpty: true, ask: '¿De qué bien es?', why: 'Si no es de ningún bien, elegí «Sin bien vinculado».',
+      set: async (c, value) => { D.set(D.field(D.top(), 'Bien'), value || ''); await D.sleep(600); } },
+    { key: 'provider', label: 'Proveedor', type: 'choose', keepEmpty: true, ask: '¿Quién la cobra?', why: 'El proveedor del servicio o el organismo. Si no está, cargalo antes como proveedor.' },
+    { key: 'identifierKind', label: 'Cuenta o contrato', type: 'choose', ask: '¿Qué tipo de identificación tiene?', why: 'Si es un número de cuenta, de contrato, de partida…' },
+    { key: 'identifier', label: 'Número de cuenta o contrato', ask: '¿Cuál es el número?', why: 'El número que figura en la factura.', optional: true, skipLabel: 'Borrar el número' },
+    { key: 'frequency', label: 'Frecuencia', type: 'choose', keepEmpty: true, ask: '¿Cada cuánto vence?', why: 'Si vence una sola vez, elegí «Única vez».',
+      note: c => (obligationHasPayments(c) ? 'Con pagos: rige desde la fecha que elijas' : '') },
+    { key: 'startDate', label: 'Primer vencimiento', type: 'date', ask: '¿Cuándo es el primer vencimiento?', why: 'A partir de esta fecha se generan los vencimientos.' },
+    { key: 'endDate', label: 'Último vencimiento (opcional)', type: 'date', ask: '¿Cuándo es el último vencimiento?', why: 'Si no tiene fin, elegí «Sin último vencimiento».', optional: true, skipLabel: 'Sin último vencimiento' },
+    { key: 'currency', label: 'Moneda', type: 'choose', ask: '¿En qué moneda se paga?', why: 'El importe no se convierte: se interpreta en la moneda nueva.' },
+    { key: 'amount', label: 'Importe estimado', type: 'money', currency: obligationCurrency, ask: '¿Cuál es el importe estimado?', why: 'El monto que se espera pagar en cada vencimiento. Para cambiar solo uno, usá «Editar un vencimiento».' },
+    { key: 'category', label: 'Categoría', type: 'choose', keepEmpty: true, ask: '¿En qué categoría de gasto va?', why: 'Se usa al registrar los pagos.' },
+    { key: 'responsible', label: 'Responsable', type: 'choose', ask: '¿Quién la paga?',
+      why: 'Solo puede quedar a cargo del inquilino si el bien tiene un alquiler vigente.', note: 'Titular o inquilino' },
+    { key: 'notes', label: 'Notas', ask: '¿Querés dejar una nota?', why: 'Opcional. Lo que escribas reemplaza la nota anterior.', optional: true, skipLabel: 'Borrar la nota' },
+    { key: 'effectiveFrom', label: 'Aplicar cambios desde', type: 'date', title: 'Se aplican desde', offer: () => false, need: c => obligationHasPayments(c),
+      control: () => D.field(D.top(), 'Aplicar cambios desde', { prefix: true }),
+      ask: '¿Desde cuándo se aplican los cambios?', why: 'La obligación ya tiene pagos: los cambios valen desde la fecha que elijas y los pagos hechos no se modifican.',
+      options: async () => [{ value: today(), label: `Hoy (${day(today())})` }, ...[1, 2, 3].map(offset => ({ value: firstOfMonth(offset), label: `Desde el 1 de ${monthName(firstOfMonth(offset))}` }))] }
+  ];
+
+  editFlow({
+    id: 'obl.edit', title: 'Editar una obligación',
+    hint: 'Un impuesto, servicio o cuenta a pagar: nombre, importe, fechas, quién paga…',
+    keywords: [...editKeywords(['obligacion', 'cuenta a pagar', 'impuesto', 'servicio', 'expensas']), 'cambiar importe estimado', 'cambiar responsable de la obligacion', 'cambiar frecuencia'],
+    intro: 'Vamos a editar una obligación (una cuenta, impuesto o servicio a pagar). Abro su ficha y me decís qué cambiar. Si ya tiene pagos, al final te pido desde qué fecha se aplican los cambios.',
     start: async () => D.go('/obligations'),
     steps: ctx => [{
       key: 'obligation', type: 'choose', ask: '¿Qué obligación querés editar?', why: 'Marco la tarjeta y abro «Editar».',
-      options: async () => (await obligations(ctx)).map(item => ({
-        value: item.id, label: item.title,
-        hint: [item.providerName, item.assetName].filter(Boolean).join(' · ')
-      })),
+      options: async () => (await obligations(ctx)).map(item => ({ value: item.id, label: item.title, hint: [item.providerName, item.assetName].filter(Boolean).join(' · ') })),
+      empty: 'No hay obligaciones cargadas.',
       apply: async (c, value) => {
+        c.cache.record = (await obligations(c)).find(item => item.id === value) || null;
         await showObligationsOf('__none__');
         const card = await focusObligation(value);
         if (!card) throw new Error('No encontré la obligación en la pantalla.');
-        const button = [...card.querySelectorAll('button.btn-secondary')].find(item => item.textContent.trim() === 'Editar');
-        await D.click(button);
+        await D.click([...card.querySelectorAll('button.btn-secondary')].find(item => item.textContent.trim() === 'Editar'));
         await D.dialog('Editar obligación', 10000);
       }
-    }, ...editSteps(OBL_EDIT_FIELDS), {
-      key: 'effectiveFrom', type: 'date',
-      when: ctx => obligationHasPayments(ctx),
-      ask: '¿Desde cuándo se aplican los cambios?', why: 'La obligación ya tiene pagos: los cambios valen para los próximos vencimientos, desde una fecha de hoy en adelante.',
-      options: async () => [{ value: today(), label: `Hoy (${day(today())})` }, ...[1, 2, 3].map(offset => { const value = firstOfMonth(offset); return { value, label: `Desde el 1 de ${monthName(firstOfMonth(offset))}` }; })],
-      apply: async (ctx, value) => D.set(D.field(D.top(), 'Aplicar cambios desde', { prefix: true }), value)
-    }],
-    summary: ctx => {
-      const lines = [`Obligación: ${ctx.labels.obligation}`, ...editSummaryLines(ctx, OBL_EDIT_FIELDS)];
-      if (ctx.a.effectiveFrom) lines.push(`Se aplican desde: ${day(ctx.a.effectiveFrom)}`);
-      return { title: 'Voy a editar esta obligación', lines, note: obligationHasPayments(ctx) ? 'Los pagos ya registrados no se modifican.' : '' };
-    },
-    finalNote: editFinalNote,
+    }, ...editSteps(ctx, obligationFields())],
+    summary: ctx => ({ title: 'Voy a editar esta obligación', lines: [`Obligación: ${ctx.labels.obligation}`, ...editSummaryLines(ctx)], note: obligationHasPayments(ctx) ? 'Los pagos ya registrados no se modifican.' : '' }),
     commit: async ctx => {
       const dialog = D.top();
       await D.click($$('.modal-footer button, button', dialog).find(item => item.textContent.trim() === 'Guardar cambios'));
@@ -1957,39 +2139,480 @@ const AssistantFlows = (() => {
     success: () => 'Listo: guardé los cambios de la obligación.'
   });
 
-  flow({
-    id: 'tx.edit', group: 'tx', final: true, title: 'Editar un movimiento',
-    hint: 'Corregir un gasto, ingreso o reembolso',
-    keywords: ['editar movimiento', 'editar gasto', 'editar ingreso', 'corregir gasto', 'corregir movimiento', 'cambiar monto de gasto', 'modificar movimiento', 'cambiar fecha de un gasto', 'editar reembolso'],
-    intro: 'Vamos a editar un movimiento cargado. Abro su ficha y me decís qué cambiar. Los cobros de alquiler y los pagos de cuentas se corrigen con sus propias opciones.',
+  // Due dates that can still change: not paid, cancelled or resolved, and without payments (the server refuses those).
+  const editableOccurrences = obligation => (obligation.occurrences || [])
+    .filter(occ => !PAID.includes(occ.status) && !occ.resolution && !(occ.paymentIds || []).length)
+    .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12);
+  const pickedOccurrence = ctx => {
+    const item = rec(ctx);
+    return item && (item.occurrences || []).find(occ => occ.id === ctx.a.occurrence);
+  };
+
+  editFlow({
+    id: 'occ.edit', title: 'Editar un vencimiento',
+    hint: 'El importe real de un vencimiento (y de los siguientes)',
+    keywords: [...editKeywords(['vencimiento', 'importe real', 'factura de un mes']), 'cambiar importe de un vencimiento', 'vino otro importe'],
+    intro: 'Vamos a editar un vencimiento: el importe real que vino en la factura. Podés cambiar solo ese o también los siguientes.',
+    start: async () => D.go('/obligations'),
+    steps: ctx => [{
+      key: 'obligation', type: 'choose', ask: '¿De qué obligación es el vencimiento?',
+      why: 'Solo aparecen las que tienen vencimientos sin pagar. Los pagados, cancelados o resueltos no se editan: primero hay que revertir el pago o anular la resolución.',
+      options: async () => (await obligations(ctx)).filter(item => editableOccurrences(item).length)
+        .map(item => ({ value: item.id, label: item.title, hint: [item.providerName, item.assetName].filter(Boolean).join(' · ') })),
+      empty: 'No hay vencimientos sin pagar para editar.',
+      apply: async (c, value) => {
+        c.cache.record = (await obligations(c)).find(item => item.id === value) || null;
+        await showObligationsOf('__none__');
+        await focusObligation(value);
+      }
+    }, {
+      key: 'occurrence', type: 'choose', ask: '¿Qué vencimiento?', why: 'Los vencidos aparecen primero.',
+      options: async c => editableOccurrences(rec(c) || {}).map(occ => ({ value: occ.id, label: occLabel(occ, 'actualDueAmount') })),
+      apply: async (c, value) => {
+        const occurrence = pickedOccurrence(c);
+        if (!occurrence) throw new Error('Ese vencimiento ya no está disponible.');
+        await ObligationsPage.editOccurrence(rec(c), occurrence);
+        await D.dialog('Editar vencimiento', 8000);
+      }
+    }, {
+      key: 'amount', type: 'money', title: 'Importe real', currency: c => (pickedOccurrence(c) || {}).currencyCode || 'ARS',
+      ask: '¿Cuál es el importe real?', why: c => `El importe que vino en la factura de ese vencimiento. Ahora: ${money((pickedOccurrence(c) || {}).actualDueAmount, (pickedOccurrence(c) || {}).currencyCode)}.`,
+      apply: async (c, value) => D.set(D.field(D.top(), 'Importe real del vencimiento'), value)
+    }, {
+      key: 'scope', type: 'choose', title: 'Se aplica a',
+      ask: '¿Lo cambio solo en este vencimiento o también en los siguientes?',
+      why: c => ((pickedOccurrence(c) || {}).date < today()
+        ? 'Es un vencimiento pasado: el cambio vale solo para ese.'
+        : '«Este y los siguientes» cambia también el importe de los próximos vencimientos de la obligación.'),
+      options: async () => D.options(D.field(D.top(), 'Aplicar a')),
+      apply: async (c, value) => D.set(D.field(D.top(), 'Aplicar a'), value)
+    }, {
+      key: 'notes', type: 'text', title: 'Notas del vencimiento',
+      ask: '¿Querés dejar una nota en el vencimiento?', why: c => ((pickedOccurrence(c) || {}).notes ? `Ahora: «${pickedOccurrence(c).notes}».` : 'Opcional.'),
+      options: async () => [{ value: '__keep__', label: 'Dejar las notas como están' }],
+      optional: true, skipLabel: 'Borrar las notas',
+      label: value => (value === '__keep__' ? 'Sin cambios' : value === null ? 'Borradas' : value),
+      apply: async (c, value) => { if (value !== '__keep__') D.set(D.field(D.top(), 'Notas del vencimiento'), value || ''); }
+    }],
+    summary: ctx => ({ title: 'Voy a editar este vencimiento', lines: [`Obligación: ${ctx.labels.obligation}`, `Vencimiento: ${ctx.labels.occurrence}`, ...editSummaryLines(ctx)] }),
+    commit: clickSave('Guardar vencimiento'),
+    success: () => 'Listo: guardé el vencimiento.'
+  });
+
+  // ── Movimientos ──
+
+  const TX_TYPES = [['expense', 'Gasto'], ['income', 'Ingreso'], ['refund', 'Reembolso']];
+  const CLASSIFICATIONS = { income: [['A', 'A'], ['B', 'B'], ['Mixto', 'Mixto']], expense: [['fijo', 'Fijo'], ['variable', 'Variable']] };
+  const txType = ctx => ctx.a.tipo || (rec(ctx) || {}).tipo || 'expense';
+  const txClassification = ctx => ctx.a.classification || (rec(ctx) || {}).clasificacion || '';
+  const txRecurringInstance = ctx => Boolean((rec(ctx) || {}).isRecurringInstance);
+  const byDomId = id => () => D.top().querySelector(`#${id}`);
+  const txCurrency = ctx => {
+    const accountId = ctx.a.account || (rec(ctx) || {}).accountId;
+    const account = (ctx.cache.allAccounts || []).find(item => item.id === accountId);
+    return (account && account.currency) || (rec(ctx) || {}).currencyCode || 'ARS';
+  };
+  const attributionRow = () => D.top().querySelector('[data-attribution-row]');
+  async function ensureAttributionRow() {
+    if (!attributionRow()) await D.click(D.button(D.top(), '+ Añadir atribución'));
+    return D.until(attributionRow, 4000, 'No pude agregar la atribución en la pantalla.');
+  }
+  const classificationBox = label => {
+    const box = $$('.classification-options label', D.top()).find(item => item.textContent.trim() === label);
+    return box && box.querySelector('input');
+  };
+  const checkboxLabelled = (root, text) => {
+    if (!root) return null;
+    const label = $$('label.checkbox-label', root).find(item => item.textContent.trim() === text);
+    return label && label.querySelector('input');
+  };
+
+  const txFields = () => [
+    { key: 'tipo', label: 'Tipo (gasto, ingreso o reembolso)', type: 'choose', offer: c => !txRecurringInstance(c),
+      ask: '¿Qué tipo de movimiento es?', why: 'Al cambiar el tipo cambian los datos que pide la ventana (por ejemplo, un ingreso no lleva categoría).',
+      options: async () => TX_TYPES.map(([value, label]) => ({ value, label })),
+      current: c => ((TX_TYPES.find(item => item[0] === (rec(c) || {}).tipo) || [])[1] || ''),
+      set: async (c, value) => D.click(D.top().querySelector(`.type-btn[data-type="${value}"]`)) },
+    { key: 'account', label: 'Cuenta', type: 'choose', control: byDomId('transaction-account'), ask: '¿De qué cuenta salió o a cuál entró?', why: 'Ojo: cambiar de cuenta no convierte el importe; se interpreta en la moneda de la cuenta nueva.' },
+    { key: 'paymentMethod', label: 'Medio de pago', type: 'choose', keepEmpty: true, control: byDomId('transaction-payment-method'), ask: '¿Con qué medio se pagó o cobró?', why: 'Efectivo, transferencia, tarjeta…' },
+    { key: 'attribution', label: 'Atribución a un bien', type: 'choose', keepEmpty: true, offer: c => !txRecurringInstance(c) && txType(c) !== 'refund',
+      ask: '¿A qué bien corresponde el movimiento?', why: 'Describe el destino del importe; no crea movimientos ni cambia los totales. Si tiene varias atribuciones, cambio la primera.',
+      note: 'Si tiene varias, cambio la primera',
+      control: () => attributionRow() && attributionRow().querySelector('select[id^="attribution-asset"]'),
+      options: async () => D.options((await ensureAttributionRow()).querySelector('select[id^="attribution-asset"]'), { keepEmpty: true }),
+      set: async (c, value) => D.set((await ensureAttributionRow()).querySelector('select[id^="attribution-asset"]'), value || ''),
+      follow: () => [{
+        key: 'attributionDetail', type: 'choose', title: 'Obligación o período', when: c => filled(c.a.attribution),
+        ask: '¿Corresponde a una obligación o período de ese bien?', why: 'Opcional.', optional: true, skipLabel: 'No, solo al bien',
+        options: async () => D.options(attributionRow().querySelector('select[id^="attribution-detail"]')),
+        apply: async (c, value) => D.set(attributionRow().querySelector('select[id^="attribution-detail"]'), value || '')
+      }, {
+        key: 'attributionAmount', type: 'money', title: 'Importe atribuido', when: c => filled(c.a.attribution), currency: txCurrency,
+        ask: '¿Qué importe le corresponde a ese bien?', why: 'Si es todo el movimiento, elegí «Todo el importe».', optional: true, skipLabel: 'Todo el importe',
+        apply: async (c, value) => D.set(attributionRow().querySelector('[data-money-input]'), value)
+      }] },
+    { key: 'category', label: 'Categoría', type: 'choose', control: byDomId('transaction-category'), offer: c => txType(c) !== 'income', ask: '¿En qué categoría va?', why: 'Si no está, primero creala en Configuración › Categorías.' },
+    { key: 'refundSource', label: 'Gasto de origen', type: 'choose', keepEmpty: true, control: byDomId('refund-source'), offer: c => txType(c) === 'refund', ask: '¿De qué gasto es el reembolso?', why: 'Opcional: vincula el reembolso con el gasto que devuelve.' },
+    { key: 'title', label: 'Título', control: byDomId('transaction-title'), ask: '¿Qué título le ponés?', why: 'Si lo dejás vacío se usa el nombre de la categoría.', optional: true, skipLabel: 'Usar el nombre de la categoría' },
+    { key: 'amount', label: 'Monto', type: 'money', control: byDomId('transaction-amount'), currency: txCurrency, ask: '¿Cuál es el monto?', why: 'El importe total del movimiento.' },
+    { key: 'classification', label: 'Clasificación', type: 'choose', offer: c => ['income', 'expense'].includes(txType(c)),
+      ask: '¿Qué clasificación tiene?', why: c => (txType(c) === 'income' ? 'A, B o Mixto (parte A y parte B; te pido cada parte).' : 'Fijo o variable.'),
+      options: async c => (CLASSIFICATIONS[txType(c)] || []).map(([value, label]) => ({ value, label })),
+      current: c => txClassification(c),
+      set: async (c, value) => D.set(classificationBox((CLASSIFICATIONS[txType(c)] || []).find(item => item[0] === value)[1]), true),
+      follow: () => [
+        { key: 'amountA', type: 'money', title: 'Parte A', currency: txCurrency, when: c => txType(c) === 'income' && c.a.classification === 'Mixto',
+          ask: '¿Cuánto es la parte A?', why: 'La parte A más la parte B tienen que sumar el monto total.', apply: async (c, value) => D.set(D.field(D.top(), 'Importe A'), value) },
+        { key: 'amountB', type: 'money', title: 'Parte B', currency: txCurrency, when: c => txType(c) === 'income' && c.a.classification === 'Mixto',
+          ask: '¿Cuánto es la parte B?', why: 'La parte A más la parte B tienen que sumar el monto total.', apply: async (c, value) => D.set(D.field(D.top(), 'Importe B'), value) }
+      ] },
+    { key: 'iva', label: 'IVA (%)', type: 'number', decimals: true, min: 0, max: 100, control: byDomId('transaction-iva'),
+      offer: c => txType(c) === 'expense' || (txType(c) === 'income' && ['A', 'Mixto'].includes(txClassification(c))),
+      ask: '¿Qué porcentaje de IVA tiene la factura?', why: 'Solo el número, por ejemplo 21.', optional: true, skipLabel: 'Sin IVA' },
+    { key: 'ivaHolder', label: 'Factura a nombre de', type: 'choose', keepEmpty: true, control: byDomId('transaction-iva-holder'), offer: c => txType(c) === 'expense',
+      ask: '¿A nombre de quién está la factura?', why: 'Ese titular toma el crédito de IVA. Solo cuenta si la factura tiene IVA.' },
+    { key: 'date', label: 'Fecha', type: 'date', control: byDomId('transaction-date'), ask: '¿Qué día fue?', why: 'La fecha del movimiento.' },
+    { key: 'recurring', label: 'Recurrente', type: 'bool', offer: c => txType(c) === 'expense' && !txRecurringInstance(c),
+      control: () => D.top().querySelector('.recurring-section > .checkbox-label input'),
+      ask: '¿Se repite (gasto recurrente)?', why: 'Si se repite, te pido cada cuánto y hasta cuándo.', yes: 'Sí, se repite', no: 'No, es de una vez',
+      follow: () => [
+        { key: 'frequency', type: 'choose', title: 'Frecuencia', when: c => c.a.recurring === 'yes', ask: '¿Cada cuánto se repite?', why: 'Mensual, bimestral…',
+          options: async () => D.options(D.top().querySelector('#transaction-frequency')), apply: async (c, value) => D.set(D.top().querySelector('#transaction-frequency'), value) },
+        { key: 'recurringEnd', type: 'date', title: 'Fecha fin', when: c => c.a.recurring === 'yes', ask: '¿Hasta cuándo se repite?', why: 'Si no tiene fin, elegí «Sin fecha de fin».',
+          options: dateChoices([]), optional: true, skipLabel: 'Sin fecha de fin',
+          apply: async (c, value) => {
+            const open = checkboxLabelled(D.top().querySelector('.recurring-options'), 'Indeterminado');
+            D.set(open, !value);
+            if (value) D.set(D.top().querySelector('#transaction-end-date'), value);
+          } }
+      ] },
+    { key: 'comments', label: 'Comentarios', control: byDomId('transaction-comments'), ask: '¿Qué comentario querés dejar?', why: 'Opcional. Lo que escribas reemplaza el comentario anterior.', optional: true, skipLabel: 'Borrar el comentario' },
+    { key: 'scope', label: 'Aplicar cambios', title: 'Se aplica a', type: 'choose', offer: () => false, need: txRecurringInstance,
+      ask: '¿Lo cambio solo en esta ocurrencia o también en las siguientes?', why: 'Es un gasto recurrente: podés cambiar solo esta vez o esta y las que siguen.' }
+  ];
+
+  editFlow({
+    id: 'tx.edit', title: 'Editar un movimiento',
+    hint: 'Un gasto, ingreso o reembolso: monto, fecha, cuenta, categoría…',
+    keywords: [...editKeywords(['movimiento', 'gasto', 'ingreso', 'reembolso', 'transaccion']), 'cambiar monto de gasto', 'cambiar fecha de un gasto', 'cambiar categoria de un gasto'],
+    intro: 'Vamos a editar un movimiento cargado. Abro su ficha y me decís qué cambiar.',
     start: async () => D.go('/home'),
     steps: ctx => [{
       key: 'month', type: 'choose', ask: '¿De qué mes es el movimiento?', why: 'Así te muestro la lista de ese mes.',
-      options: async () => [0, -1, -2].map(offset => { const value = firstOfMonth(offset).slice(0, 7); return { value, label: formatMonthLabel(value) }; }),
+      options: async () => Array.from({ length: 12 }, (unused, index) => { const value = firstOfMonth(-index).slice(0, 7); return { value, label: formatMonthLabel(value) }; }),
       apply: async (c, value) => D.go(`/home?month=${value}`)
     }, {
-      key: 'tx', type: 'choose', ask: '¿Cuál querés editar?', why: 'Te muestro gastos, ingresos y reembolsos comunes de ese mes.',
+      key: 'tx', type: 'choose', ask: '¿Cuál querés editar?',
+      why: 'No aparecen los cobros de alquiler (se corrigen con «Deshacer un cobro de alquiler»), los pagos de obligaciones (con «Revertir un pago»), las transferencias (con «Editar una transferencia») ni las cuotas programadas.',
       options: async () => {
         const list = await cached(ctx, `tx:${ctx.a.month}`, () => API.transactions.list(ctx.a.month));
-        return list.filter(item => !item.isTransfer && !item.isRecurringInstance && !item.rentCollectionId && !item.mirrorRentCollectionId && !item.obligationOccurrenceId && item.status !== 'pending')
-          .slice(0, 30).map(item => ({ value: item.id, label: `${item.titulo || item.title || 'Sin título'} — ${money(item.monto ?? item.amount, item.currency || item.currencyCode)}`, hint: day(item.fecha || item.date) }));
+        return list.filter(item => !item.isTransfer && !item.rentCollectionId && !item.mirrorRentCollectionId && !item.obligationOccurrenceId && item.status !== 'pending')
+          .sort((a, b) => String(b.fecha || b.date).localeCompare(String(a.fecha || a.date))).slice(0, 40)
+          .map(item => ({ value: item.id, label: `${item.titulo || item.title || 'Sin título'} — ${money(item.monto ?? item.amount, item.currency || item.currencyCode)}`, hint: [day(item.fecha || item.date), item.isRecurringInstance ? 'Recurrente' : ''].filter(Boolean).join(' · ') }));
       },
-      empty: 'No encontré movimientos comunes en ese mes.',
+      empty: 'No encontré movimientos para editar en ese mes.',
       apply: async (c, value) => {
-        const list = c.cache[`tx:${c.a.month}`] || [];
-        const tx = list.find(item => item.id === value);
+        const list = await cached(c, `tx:${c.a.month}`, () => API.transactions.list(c.a.month));
+        c.cache.record = list.find(item => item.id === value) || null;
+        await cached(c, 'allAccounts', () => API.accounts.list());
         const categories = await cached(c, 'categories', () => API.categories.list());
-        HomePage.showTransactionOptions(tx, Object.fromEntries(categories.map(item => [item.id, item])));
+        HomePage.showTransactionOptions(c.cache.record, Object.fromEntries(categories.map(item => [item.id, item])));
         const options = await D.dialog('Transacción', 8000);
-        await D.click(D.button(options, 'Editar'));
+        const edit = D.button(options, 'Editar');
+        if (!edit) throw new Error('Este movimiento no se puede editar desde su ficha.');
+        await D.click(edit);
         await D.dialog('Editar transacción', 12000);
       }
-    }, ...editSteps(TX_EDIT_FIELDS)],
-    summary: ctx => ({ title: 'Voy a editar este movimiento', lines: [ctx.labels.tx, ...editSummaryLines(ctx, TX_EDIT_FIELDS)] }),
-    finalNote: editFinalNote,
+    }, ...editSteps(ctx, txFields(), { why: c => (txRecurringInstance(c) ? 'Es una ocurrencia de un gasto recurrente: al final te pregunto si el cambio vale solo para esta vez.' : '') })],
+    summary: ctx => ({ title: 'Voy a editar este movimiento', lines: [ctx.labels.tx, ...editSummaryLines(ctx)] }),
     commit: clickSave('Guardar'),
     success: () => 'Listo: guardé los cambios del movimiento.'
   });
+
+  // ── Transferencias ──
+
+  const transferAccountCurrency = (ctx, key, fallback) => {
+    const id = ctx.a[key] || (rec(ctx) || {})[key === 'from' ? 'fromAccountId' : 'toAccountId'];
+    const account = (ctx.cache.allAccounts || []).find(item => item.id === id);
+    return (account && account.currency) || (rec(ctx) || {})[fallback] || 'ARS';
+  };
+
+  const transferSameCurrency = ctx => transferAccountCurrency(ctx, 'from', 'fromCurrency') === transferAccountCurrency(ctx, 'to', 'toCurrency');
+
+  const transferFields = () => [
+    { key: 'from', label: 'Cuenta de origen', type: 'choose', control: byDomId('transfer-from'), ask: '¿De qué cuenta salió la plata?', why: 'Solo aparecen cuentas activas.' },
+    { key: 'to', label: 'Cuenta de destino', type: 'choose', control: byDomId('transfer-to'), ask: '¿A qué cuenta llegó?', why: 'Tiene que ser distinta de la de origen.' },
+    { key: 'sent', label: 'Importe enviado', type: 'money', control: byDomId('transfer-sent'), currency: c => transferAccountCurrency(c, 'from', 'fromCurrency'),
+      ask: '¿Cuánto se envió?', why: 'En la moneda de la cuenta de origen. Si las dos cuentas son de la misma moneda, el importe recibido se iguala solo.',
+      set: async (c, value) => {
+        D.set(D.top().querySelector('#transfer-sent'), value);
+        // Same currency: the app requires both amounts to match, so the received amount follows the sent one.
+        if (!picked(c, 'received') && transferSameCurrency(c)) D.set(D.top().querySelector('#transfer-received'), value);
+      } },
+    { key: 'received', label: 'Importe recibido', type: 'money', control: byDomId('transfer-received'), currency: c => transferAccountCurrency(c, 'to', 'toCurrency'),
+      ask: '¿Cuánto llegó realmente?', why: 'Es obligatorio si las cuentas tienen distinta moneda: la tasa sale de los importes reales. Con la misma moneda tiene que coincidir con lo enviado.',
+      note: 'Obligatorio si cambia la moneda', optional: true, skipLabel: 'Lo mismo que se envió',
+      need: c => (picked(c, 'from') || picked(c, 'to')) && !transferSameCurrency(c) },
+    { key: 'date', label: 'Fecha', type: 'date', control: byDomId('transfer-date'), ask: '¿Qué día fue?', why: 'La fecha de la transferencia.' },
+    { key: 'status', label: 'Estado', type: 'choose', control: byDomId('transfer-status'), ask: '¿Ya se hizo o está programada?', why: 'Una programada solo cuenta para el pronóstico de saldo.' },
+    { key: 'reference', label: 'Descripción', control: byDomId('transfer-reference'), ask: '¿Qué descripción le ponés?', why: 'Opcional. Hasta 100 caracteres.', optional: true, skipLabel: 'Sin descripción' },
+    { key: 'fee', label: 'Comisión', type: 'money', control: byDomId('transfer-fee'), currency: c => transferAccountCurrency(c, 'from', 'fromCurrency'),
+      ask: '¿Cuánto cobraron de comisión?', why: 'Opcional, en la moneda de la cuenta de origen. Si hay comisión, elegí también su categoría.', optional: true, skipLabel: 'Sin comisión' },
+    { key: 'feeCategory', label: 'Categoría de comisión', type: 'choose', keepEmpty: true, control: byDomId('transfer-fee-category'), ask: '¿En qué categoría va la comisión?', why: 'Solo se usa si hay comisión.' }
+  ];
+
+  editFlow({
+    id: 'transfer.edit', title: 'Editar una transferencia',
+    hint: 'Un pase de plata o conversión entre cuentas',
+    keywords: [...editKeywords(['transferencia', 'conversion', 'pase de plata', 'traspaso']), 'cambiar importe de transferencia'],
+    intro: 'Vamos a editar una transferencia o conversión entre cuentas. Abro su ficha en Configuración › Cuentas y me decís qué cambiar. Los saldos de las cuentas se recalculan.',
+    start: async () => D.go('/settings?section=accounts'),
+    steps: ctx => [{
+      key: 'transfer', type: 'choose', ask: '¿Qué transferencia querés editar?', why: 'Te muestro las 30 más recientes.',
+      options: async () => {
+        const [list, accountList] = await Promise.all([cached(ctx, 'transfers', () => API.transfers.list()), cached(ctx, 'allAccounts', () => API.accounts.list())]);
+        const name = id => ((accountList.find(item => item.id === id) || {}).nombre) || 'Cuenta archivada';
+        return list.slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).slice(0, 30)
+          .map(item => ({ value: item.id, label: `${name(item.fromAccountId)} → ${name(item.toAccountId)} · ${day(item.fecha)} · ${money(fromMinor(item.sentMinor, item.fromCurrency), item.fromCurrency)}`, hint: item.status === 'scheduled' ? 'Programada' : '' }));
+      },
+      empty: 'No hay transferencias cargadas.',
+      apply: async (c, value) => {
+        await cached(c, 'allAccounts', () => API.accounts.list());
+        c.cache.record = (await cached(c, 'transfers', () => API.transfers.list())).find(item => item.id === value) || null;
+        await D.go('/settings?section=accounts');
+        const remove = await D.until(() => $(`[data-transfer-delete="${CSS.escape(value)}"]`), 10000, 'No encontré la transferencia en la pantalla.');
+        D.focus(remove.parentElement.parentElement);
+        await D.click(D.button(remove.parentElement, 'Editar'));
+        await D.dialog('Transferencia o conversión', 10000);
+      }
+    }, ...editSteps(ctx, transferFields(), { why: 'Los ingresos a normalizar se cambian directamente en la ventana.' })],
+    summary: ctx => ({ title: 'Voy a editar esta transferencia', lines: [`Transferencia: ${ctx.labels.transfer}`, ...editSummaryLines(ctx)], note: 'Los saldos de las dos cuentas se recalculan.' }),
+    commit: clickSave('Guardar movimiento'),
+    success: () => 'Listo: guardé los cambios de la transferencia.'
+  });
+
+  // ── Cuentas ──
+
+  const currencyLocked = ctx => {
+    const account = rec(ctx) || {};
+    return Boolean(account.hasMovement || account.reconciled || (account.openingBalanceMinor !== null && account.openingBalanceMinor !== undefined));
+  };
+  const primaryBox = () => checkboxLabelled(D.top(), 'Cuenta principal');
+
+  const accountFields = () => [
+    { key: 'name', label: 'Nombre de cuenta', control: byDomId('account-name'), ask: '¿Cómo se llama la cuenta?', why: 'Por ejemplo «Banco Nación pesos». Hasta 80 caracteres.' },
+    { key: 'currency', label: 'Moneda', type: 'choose', offer: c => !currencyLocked(c),
+      ask: '¿En qué moneda es la cuenta?', why: 'Solo se puede cambiar mientras la cuenta no tenga movimientos ni saldo conciliado.',
+      options: async () => $$('.currency-dropdown [data-currency]', D.top()).map(item => ({ value: item.dataset.currency, label: item.dataset.currency })),
+      current: () => controlText(D.top().querySelector('#account-currency')) || (D.top().querySelector('#account-currency') || {}).textContent || '',
+      set: async (c, value) => {
+        await D.click(D.top().querySelector('#account-currency'));
+        await D.click(D.top().querySelector(`.currency-dropdown [data-currency="${value}"]`));
+      } },
+    { key: 'owner', label: 'Titular de la cuenta', type: 'choose', keepEmpty: true, control: byDomId('account-owner'), ask: '¿De quién es la cuenta?', why: 'El titular de la cuenta.' },
+    { key: 'lastFour', label: 'Últimos 4 dígitos', control: byDomId('account-last-four'), ask: '¿Cuáles son los últimos 4 dígitos?', why: 'Exactamente 4 números.', optional: true, skipLabel: 'Borrar los dígitos',
+      set: async (c, value) => {
+        if (value && !/^\d{4}$/.test(String(value).trim())) throw new Error('Tienen que ser exactamente 4 números, por ejemplo 1234.');
+        D.set(D.top().querySelector('#account-last-four'), value || '');
+      } },
+    { key: 'primary', label: 'Cuenta principal', type: 'bool', control: primaryBox,
+      offer: c => !(rec(c) || {}).parentId && Boolean(primaryBox()) && !primaryBox().disabled,
+      ask: '¿Es la cuenta principal?', why: 'La principal es la que aparece elegida al cargar un movimiento. Si deja de serlo, te pido cuál pasa a ser la principal.',
+      yes: 'Sí, es la principal', no: 'No',
+      follow: () => [{
+        key: 'newPrimary', type: 'choose', title: 'Nueva cuenta principal', when: c => (rec(c) || {}).primary && c.a.primary === 'no',
+        ask: '¿Qué cuenta pasa a ser la principal?', why: 'Siempre tiene que haber una cuenta principal.',
+        options: async () => D.options(D.top().querySelector('#account-new-primary')),
+        apply: async (c, value) => D.set(D.top().querySelector('#account-new-primary'), value)
+      }] }
+  ];
+
+  const accountCardStep = (ctx, button, dialogTitle) => ({
+    key: 'account', type: 'choose', ask: '¿Qué cuenta?', why: typeof button === 'function' ? 'Marco la tarjeta de la cuenta y abro su ventana.' : `Marco la tarjeta de la cuenta y abro «${button}».`,
+    options: async () => (await accounts(ctx)).map(item => ({
+      value: item.id, label: item.nombre || item.name,
+      hint: [item.currency, item.lastFour ? `dígitos ${item.lastFour}` : '', item.primary ? 'Principal' : ''].filter(Boolean).join(' · ')
+    })),
+    empty: 'No hay cuentas activas.',
+    apply: async (c, value) => {
+      c.cache.record = (await accounts(c)).find(item => item.id === value) || null;
+      const card = await D.until(() => $(`article.settings-card[data-account-id="${CSS.escape(value)}"]`), 8000, 'No encontré la tarjeta de la cuenta.');
+      D.focus(card);
+      const target = typeof button === 'function' ? button(c) : button;
+      await D.click($$('button', card).find(item => item.textContent.trim() === target && item.closest('article') === card));
+      await D.dialog(dialogTitle, 8000);
+    }
+  });
+
+  editFlow({
+    id: 'account.edit', title: 'Editar una cuenta',
+    hint: 'Nombre, moneda, titular, dígitos o cuenta principal',
+    keywords: [...editKeywords(['cuenta', 'cuenta bancaria', 'tarjeta']), 'renombrar cuenta', 'cambiar titular de la cuenta', 'ultimos 4 digitos', 'cambiar cuenta principal'],
+    intro: 'Vamos a editar una cuenta. Abro su ficha en Configuración y me decís qué cambiar.',
+    start: async () => D.go('/settings?section=accounts'),
+    steps: ctx => [accountCardStep(ctx, 'Editar', 'Editar cuenta'),
+      ...editSteps(ctx, accountFields(), { why: c => (currencyLocked(c) ? 'La moneda no aparece porque la cuenta ya tiene movimientos o un saldo conciliado.' : '') })],
+    summary: ctx => ({ title: 'Voy a editar la cuenta', lines: [`Cuenta: ${ctx.labels.account}`, ...editSummaryLines(ctx)] }),
+    commit: clickSave('Guardar cuenta'),
+    success: () => 'Listo: guardé los cambios de la cuenta.'
+  });
+
+  const movementBoxes = () => $$('.reconcile-movement-list input[type="checkbox"]', D.top());
+  editFlow({
+    id: 'account.reconcile', title: 'Conciliar o corregir el saldo de una cuenta',
+    hint: 'El saldo inicial de una fecha y qué movimientos ya incluye',
+    keywords: ['conciliar', 'conciliar saldo', 'editar conciliacion', 'corregir saldo', 'saldo inicial', 'saldo de apertura', 'ajustar saldo'],
+    intro: 'Vamos a conciliar el saldo de una cuenta: decime cuánto había al inicio de una fecha y qué movimientos anteriores ya están incluidos en ese saldo.',
+    start: async () => D.go('/settings?section=accounts'),
+    steps: ctx => [accountCardStep(ctx, c => ((rec(c) || {}).reconciled ? 'Editar conciliación' : 'Conciliar saldo'), 'Conciliar saldo'), {
+      key: 'balance', type: 'money', signed: true, title: 'Saldo', currency: c => (rec(c) || {}).currency || 'ARS',
+      ask: '¿Cuál era el saldo al inicio de la fecha de referencia?', why: 'Puede ser cero o negativo (por ejemplo, un descubierto: -2.500).',
+      apply: async (c, value) => D.set(D.top().querySelector('#opening-balance'), value)
+    }, {
+      key: 'date', type: 'date', title: 'Fecha de referencia', options: dateChoices([]),
+      ask: '¿A qué fecha corresponde ese saldo?', why: 'El saldo es el del inicio de esa fecha: los movimientos de ese mismo día se suman después.',
+      apply: async (c, value) => { D.set(D.top().querySelector('#opening-date'), value); await D.sleep(150); }
+    }, {
+      key: 'included', type: 'choose', title: 'Movimientos incluidos',
+      ask: '¿Qué movimientos anteriores a esa fecha ya están incluidos en el saldo?', why: c => (movementBoxes().length ? `Hay ${movementBoxes().length} movimientos anteriores a esa fecha.` : 'No hay movimientos anteriores a esa fecha.'),
+      options: async () => [
+        ...(movementBoxes().length ? [{ value: 'all', label: 'Todos' }] : []),
+        { value: 'none', label: 'Ninguno' },
+        ...(movementBoxes().length ? [{ value: 'pick', label: 'Elegir cuáles' }] : [])
+      ],
+      apply: async (c, value) => { if (value !== 'pick') movementBoxes().forEach(box => D.set(box, value === 'all')); }
+    }, {
+      key: 'movements', type: 'multi', title: 'Movimientos elegidos', when: c => c.a.included === 'pick',
+      ask: '¿Cuáles ya están incluidos?', why: 'Elegí uno o más.',
+      options: async () => movementBoxes().map(box => ({ value: box.value, label: box.parentElement.textContent.trim() })),
+      apply: async (c, value) => movementBoxes().forEach(box => D.set(box, value.includes(box.value)))
+    }],
+    summary: ctx => ({ title: 'Voy a guardar la conciliación', lines: [`Cuenta: ${ctx.labels.account}`, ...editSummaryLines(ctx)], note: 'El saldo de la cuenta se recalcula desde esa fecha.' }),
+    commit: clickSave('Guardar conciliación'),
+    success: () => 'Listo: guardé la conciliación de la cuenta.'
+  });
+
+  // ── Categorías ──
+
+  const CATEGORY_COLORS = [['#FF6B6B', 'Rojo coral'], ['#4ECDC4', 'Turquesa'], ['#FFE66D', 'Amarillo'], ['#95E1D3', 'Verde agua'], ['#AA96DA', 'Lavanda'], ['#F38181', 'Rosa'],
+    ['#A8D8EA', 'Celeste'], ['#FFA07A', 'Salmón'], ['#DDA0DD', 'Ciruela'], ['#98D8C8', 'Verde menta'], ['#F7DC6F', 'Amarillo maíz'], ['#85C1E9', 'Azul cielo']];
+  const colorName = value => (CATEGORY_COLORS.find(item => item[0].toLowerCase() === String(value || '').toLowerCase()) || [value, value])[1];
+
+  const categoryFields = () => [
+    { key: 'name', label: 'Nombre', ask: '¿Cómo se llama la categoría?', why: 'Por ejemplo «Mantenimiento» o «Seguros».' },
+    { key: 'parent', label: 'Categoría padre', type: 'choose', keepEmpty: true, ask: '¿Va dentro de otra categoría?',
+      why: 'Solo se puede poner dentro de una categoría principal (no de una subcategoría). Si va sola, elegí «Ninguna».' },
+    { key: 'color', label: 'Color', type: 'choose', ask: '¿De qué color la querés?', why: 'El color con el que aparece en los gráficos.',
+      options: async () => CATEGORY_COLORS.map(([value, label]) => ({ value, label })),
+      current: () => colorName((D.top().querySelector('.color-picker') || { dataset: {} }).dataset.selected),
+      set: async (c, value) => D.click(D.top().querySelector(`.color-option[data-color="${value}"]`)) }
+  ];
+
+  editFlow({
+    id: 'category.edit', title: 'Editar una categoría',
+    hint: 'Nombre, categoría padre o color',
+    keywords: [...editKeywords(['categoria', 'subcategoria']), 'renombrar categoria', 'mover categoria', 'color de la categoria'],
+    intro: 'Vamos a editar una categoría. Abro su ficha en Configuración y me decís qué cambiar.',
+    start: async () => D.go('/settings?section=categories'),
+    steps: ctx => [{
+      key: 'category', type: 'choose', ask: '¿Qué categoría querés editar?', why: 'Marco la categoría y abro el lápiz de edición.',
+      options: async () => {
+        const list = await cached(ctx, 'categories', () => API.categories.list());
+        return list.map(item => ({ value: item.id, label: item.nombre, hint: item.parentId ? `Dentro de ${(list.find(other => other.id === item.parentId) || {}).nombre || 'otra'}` : '' }));
+      },
+      apply: async (c, value) => {
+        const item = await D.until(() => $(`li[data-category-id="${CSS.escape(value)}"]`), 8000, 'No encontré la categoría en la pantalla.');
+        D.focus(item);
+        await D.click(item.querySelector('button[title="Editar"]'));
+        await D.dialog('Editar categoría', 8000);
+      }
+    }, ...editSteps(ctx, categoryFields())],
+    summary: ctx => ({ title: 'Voy a editar la categoría', lines: [`Categoría: ${ctx.labels.category}`, ...editSummaryLines(ctx)] }),
+    commit: clickSave('Guardar'),
+    success: () => 'Listo: guardé los cambios de la categoría.'
+  });
+
+  // ── Avisos: cuándo aparece cada uno ──
+
+  const alertForm = () => $('[data-alert-settings]');
+  const alertTypeRows = () => $$('[data-alert-type]', alertForm()).filter(row => row.querySelector('input'));
+  const overrideRows = () => $$('[data-alert-override]', alertForm());
+
+  const alertFields = () => [
+    { key: 'lead', label: 'Anticipación de un tipo de aviso', type: 'multi', note: 'Cuántos días antes aparece',
+      ask: '¿De qué tipos de aviso querés cambiar la anticipación?', why: 'Para cada uno te pido cuántos días antes tiene que aparecer.',
+      options: async () => alertTypeRows().map(row => ({ value: row.dataset.alertType, label: row.querySelector('strong').textContent.trim(), hint: `Ahora: ${row.querySelector('input').value} días` })),
+      set: async () => {},
+      display: value => value.map(type => { const row = alertTypeRows().find(item => item.dataset.alertType === type); return row ? row.querySelector('strong').textContent.trim() : type; }).join(', '),
+      follow: ctx => (ctx.a.lead || []).map(type => {
+        const row = () => alertTypeRows().find(item => item.dataset.alertType === type);
+        const name = row() ? row().querySelector('strong').textContent.trim() : type;
+        return {
+          key: `lead.${type}`, type: 'number', min: 0, max: 365, title: `Días para «${name}»`,
+          ask: `«${name}»: ¿cuántos días antes tiene que aparecer?`, why: c => `Un número entre 0 y 365. Ahora: ${row() ? row().querySelector('input').value : '?'}.`,
+          apply: async (c, value) => D.set(row().querySelector('input'), String(value))
+        };
+      }) },
+    { key: 'override', label: 'Agregar o cambiar una excepción', type: 'choose', note: 'Otra anticipación para un bien, obligación o cuenta',
+      ask: '¿Para qué tipo de aviso es la excepción?', why: 'Una excepción usa otra anticipación para un bien, una obligación o una cuenta puntual. Si ya existe para el mismo elemento, la reemplazo.',
+      control: () => $('#alert-override-type'), current: () => '',
+      follow: () => [
+        { key: 'overrideScope', type: 'choose', title: 'Se aplica a', ask: '¿A qué se aplica?', why: 'Un bien, una obligación o una cuenta.',
+          options: async () => D.options($('#alert-override-scope')), apply: async (c, value) => D.set($('#alert-override-scope'), value) },
+        { key: 'overrideTarget', type: 'choose', title: 'Elemento', ask: '¿A cuál?', why: 'El elemento puntual que tiene otra anticipación.',
+          options: async () => D.options($('#alert-override-target')), apply: async (c, value) => D.set($('#alert-override-target'), value) },
+        { key: 'overrideDays', type: 'number', min: 0, max: 365, title: 'Días de la excepción', ask: '¿Cuántos días antes tiene que aparecer para ese elemento?', why: 'Un número entre 0 y 365.',
+          apply: async (c, value) => {
+            D.set($('#alert-override-days'), String(value));
+            await D.click(D.button($('[data-alert-override-form]'), 'Agregar'));
+          } }
+      ] },
+    { key: 'removeOverride', label: 'Quitar una excepción', type: 'choose', offer: () => overrideRows().length > 0,
+      ask: '¿Qué excepción quito?', why: 'Ese aviso vuelve a usar la anticipación de su tipo.',
+      options: async () => overrideRows().map(row => ({ value: row.dataset.alertOverride, label: `${row.querySelector('strong').textContent.trim()} · ${row.querySelector('p').textContent.trim()}` })),
+      current: () => '',
+      set: async (c, value) => {
+        const row = overrideRows().find(item => item.dataset.alertOverride === value);
+        if (!row) throw new Error('No encontré esa excepción en la pantalla.');
+        await D.click(D.button(row, 'Eliminar'));
+        const confirm = await D.dialog('Eliminar excepción', 8000);
+        await D.click(confirm.querySelector('[data-confirm-action]'));
+      } },
+    { key: 'horizon', label: 'Horizonte de pronóstico (días)', type: 'number', min: 1, max: 365, control: () => $('#alert-horizon'),
+      ask: '¿Cuántos días hacia adelante mira el pronóstico de saldo?', why: 'Los avisos de saldo bajo miran esa cantidad de días. Entre 1 y 365.' },
+    { key: 'daily', label: 'Revisión diaria en el servidor', type: 'bool', control: () => checkboxLabelled(alertForm(), 'Revisión diaria en el servidor'),
+      ask: '¿Querés que el servidor revise los avisos todos los días?', why: 'Son avisos internos: no se mandan correos ni se hacen pagos.', yes: 'Sí', no: 'No' }
+  ];
+
+  editFlow({
+    id: 'alerts.edit', title: 'Editar los avisos',
+    hint: 'Cuántos días antes aparece cada aviso, excepciones y pronóstico',
+    keywords: [...editKeywords(['avisos', 'aviso', 'alertas', 'recordatorios']), 'anticipacion de avisos', 'dias de anticipacion', 'excepcion de aviso', 'horizonte de pronostico'],
+    intro: 'Vamos a editar los avisos. Los avisos en sí no se editan: se resuelven pagando, cobrando o con «Ver qué tengo pendiente». Acá se cambia cuándo aparece cada uno.',
+    start: async () => { await D.go('/settings?section=alerts'); await D.refresh(); await D.until(alertForm, 8000, 'No se abrió la configuración de avisos.'); },
+    steps: ctx => editSteps(ctx, alertFields()),
+    summary: ctx => ({ title: 'Voy a guardar las preferencias de avisos', lines: editSummaryLines(ctx) }),
+    commit: async () => {
+      await D.click(D.button(alertForm(), 'Guardar'));
+      return {};
+    },
+    success: () => 'Listo: guardé las preferencias de avisos.'
+  });
+
+  // ── Mi usuario ──
+
+  flow({
+    id: 'profile.view', group: 'edit', kind: 'show', title: 'Mi usuario: email o contraseña',
+    hint: 'Te llevo a Perfil para cambiarlos',
+    keywords: ['cambiar email', 'cambiar correo', 'cambiar contrasena', 'cambiar clave', 'mi usuario', 'editar perfil', 'mi perfil'],
+    start: async () => D.go('/profile'),
+    steps: () => [],
+    success: () => 'Te llevé a Perfil. Tocá «Acciones de cuenta» y elegí «Cambiar email» o «Cambiar contraseña». Por seguridad no escribo contraseñas en esta conversación: completalas vos en esa ventana.'
+  });
+
+  // Every object of the app that can be edited, in the order of the menu «Editar un objeto».
+  const EDIT_FLOWS = ['asset.edit', 'entity.tenant.edit', 'entity.owner.edit', 'entity.provider.edit', 'rent.edit', 'obl.edit', 'occ.edit', 'tx.edit',
+    'transfer.edit', 'account.edit', 'account.reconcile', 'category.edit', 'alerts.edit', 'profile.view'];
 
   const DELETE_FLOWS = ['entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'asset.delete', 'rent.delete', 'obl.delete',
     'account.delete', 'category.delete', 'tx.delete', 'transfer.delete', 'asset.noteDelete', 'asset.documentDelete'];
@@ -2007,16 +2630,18 @@ const AssistantFlows = (() => {
         { label: 'Anotar dinero que entró o salió', hint: 'Gastos, ingresos y transferencias', menu: 'tx', route: '/home' },
         { label: 'Mis propiedades y vehículos', hint: 'Agregar, ver ficha e historial', menu: 'asset', route: '/assets' },
         { label: 'Personas, cuentas y categorías', hint: 'Inquilinos, titulares, proveedores', menu: 'setup', route: '/settings' },
+        { label: 'Editar un objeto', hint: 'Bienes, personas, alquileres, obligaciones, movimientos, cuentas, avisos…', menu: 'edit' },
         { label: 'Corregir algo que salió mal', hint: 'Revertir, anular o borrar', menu: 'fix' },
         { label: 'Aprender cómo se hace algo', hint: 'El manual paso a paso', manual: true }
       ]
     },
-    rent: { title: 'Alquileres e inquilinos', text: '¿Qué querés hacer con los alquileres?', flows: ['rent.collect', 'rent.declare', 'rent.adjust', 'rent.end', 'rent.view', 'obl.resolve', 'entity.tenant', 'entity.tenant.edit', 'rent.delete', 'entity.tenant.delete'] },
-    obl: { title: 'Impuestos, servicios y expensas', text: '¿Qué necesitás?', flows: ['obl.pay', 'obl.resolve', 'obl.create', 'obl.edit', 'obl.view', 'obl.revert', 'obl.cancel', 'obl.delete'] },
-    tx: { title: 'Dinero que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.edit', 'tx.delete', 'transfer.delete'] },
+    rent: { title: 'Alquileres e inquilinos', text: '¿Qué querés hacer con los alquileres?', flows: ['rent.collect', 'rent.declare', 'rent.adjust', 'rent.end', 'rent.view', 'rent.edit', 'obl.resolve', 'entity.tenant', 'entity.tenant.edit', 'rent.delete', 'entity.tenant.delete'] },
+    obl: { title: 'Impuestos, servicios y expensas', text: '¿Qué necesitás?', flows: ['obl.pay', 'obl.resolve', 'obl.create', 'obl.edit', 'occ.edit', 'obl.view', 'obl.revert', 'obl.cancel', 'obl.delete'] },
+    tx: { title: 'Dinero que entró o salió', text: '¿Qué querés anotar?', flows: ['tx.expense', 'tx.income', 'tx.transfer', 'tx.refund', 'tx.month', 'tx.edit', 'transfer.edit', 'tx.delete', 'transfer.delete'] },
     asset: { title: 'Propiedades y vehículos', text: '¿Qué querés hacer?', flows: ['asset.view', 'asset.history', 'asset.create', 'asset.edit', 'asset.note', 'rent.declare', 'asset.delete', 'asset.noteDelete', 'asset.documentDelete'] },
-    setup: { title: 'Personas, cuentas y categorías', text: '¿Qué querés agregar, editar o eliminar?', flows: ['entity.tenant', 'entity.owner', 'entity.provider', 'account.create', 'category.create', 'entity.tenant.edit', 'entity.owner.edit', 'entity.provider.edit', 'account.edit', 'category.edit', 'entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'account.delete', 'category.delete'] },
-    fix: { title: 'Corregir algo que salió mal', text: '¿Qué salió mal? Si fue lo último que hice yo, también podés tocar «Deshacer última acción».', flows: ['obl.revert', 'obl.void', 'rent.undoCollection', 'tx.delete', 'obl.cancel', { menu: 'del', label: 'Eliminar algo', hint: 'Inquilino, titular, proveedor, bien, cuenta, categoría…' }, 'logs.view'] },
+    setup: { title: 'Personas, cuentas y categorías', text: '¿Qué querés agregar, editar o eliminar?', flows: ['entity.tenant', 'entity.owner', 'entity.provider', 'account.create', 'category.create', 'entity.tenant.edit', 'entity.owner.edit', 'entity.provider.edit', 'account.edit', 'account.reconcile', 'category.edit', 'entity.tenant.delete', 'entity.owner.delete', 'entity.provider.delete', 'account.delete', 'category.delete'] },
+    fix: { title: 'Corregir algo que salió mal', text: '¿Qué salió mal? Si fue lo último que hice yo, también podés tocar «Deshacer última acción».', flows: ['obl.revert', 'obl.void', 'rent.undoCollection', 'tx.delete', 'obl.cancel', { menu: 'edit', label: 'Editar un dato cargado', hint: 'Bienes, personas, alquileres, movimientos, cuentas…' }, { menu: 'del', label: 'Eliminar algo', hint: 'Inquilino, titular, proveedor, bien, cuenta, categoría…' }, 'logs.view'] },
+    edit: { title: 'Editar un objeto', text: '¿Qué necesitás editar? Elegí el tipo de objeto: después te muestro cuáles hay y qué datos se pueden cambiar.', flows: EDIT_FLOWS },
     del: { title: 'Eliminar algo', text: '¿Qué querés eliminar? Antes de eliminar te muestro qué es y te pido que confirmes.', flows: DELETE_FLOWS }
   };
 
@@ -2065,6 +2690,8 @@ const AssistantFlows = (() => {
     const words = query.split(' ').filter(word => word.length > 2);
     // "eliminar / borrar / quitar / dar de baja": the delete cases that already match go first.
     const deleteIntent = words.some(word => /^(elimin|borr|quit)/.test(word)) || query.includes('dar de baja');
+    // "editar / modificar / corregir / cambiar": the edit cases that already match go first.
+    const editIntent = !deleteIntent && words.some(word => /^(edit|modific|corregi|cambi)/.test(word));
     return FLOWS.filter(item => !item.hidden).map(item => {
       let score = 0;
       (item.keywords || []).forEach(keyword => {
@@ -2078,6 +2705,7 @@ const AssistantFlows = (() => {
       const title = normalize(item.title);
       words.forEach(word => { if (title.includes(word)) score += 1; });
       if (deleteIntent && item.deletes && score >= 2) score += 8;
+      if (editIntent && item.edits && score >= 2) score += 6;
       return { flow: item, score };
     }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score).slice(0, 5).map(item => item.flow);
   }

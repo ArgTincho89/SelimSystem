@@ -269,7 +269,7 @@ const AssetsPage = {
     const selectors = new Map();
     const created = create('div', { dataset: { createdObligations: 'true' } });
     items.forEach(item => {
-      const row = create('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '4px 0' } }, [create('span', { textContent: this.obligationLine(item) })]);
+      const row = create('div', { dataset: { obligationRow: item.id }, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '4px 0' } }, [create('span', { textContent: this.obligationLine(item) })]);
       if (['owner', 'tenant'].includes(item.responsibilityType)) {
         const selector = this.select(hasTenant || item.responsibilityType === 'tenant' ? [['owner', 'Titular'], ['tenant', 'Inquilino']] : [['owner', 'Titular']], item.responsibilityType);
         selector.setAttribute('aria-label', 'A cargo de');

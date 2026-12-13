@@ -124,7 +124,7 @@ const EntitiesPage = {
     const fields = create('div');
     if (candidates.length) form.append(create('div', { className: 'form-group' }, [create('label', { textContent: '¿Nuevo o existente?' }), origin]), existingBox);
     form.appendChild(fields);
-    const kind = create('select', { className: 'form-control' });
+    const kind = create('select', { className: 'form-control', 'aria-label': 'Tipo' });
     [['person', 'Persona'], ['entity', 'Organización']].forEach(([value, label]) => kind.appendChild(create('option', { value, textContent: label })));
     kind.value = !entity || entity.kind === 'person' ? 'person' : 'entity';
     fields.append(create('label', { textContent: 'Tipo' }), kind);
@@ -154,7 +154,7 @@ const EntitiesPage = {
     const roleInputs = {};
     const roles = create('div', { style: { display: 'grid', gap: '6px', margin: '10px 0' } }, [create('strong', { textContent: 'Roles' })]);
     [['owner', 'Propietario'], ['tenant', 'Inquilino'], ['provider', 'Proveedor'], ['payment_responsible', 'Responsable de pago'], ['other', 'Otro']].forEach(([value, label]) => {
-      const checkbox = create('input', { type: 'checkbox' });
+      const checkbox = create('input', { type: 'checkbox', dataset: { roleOption: value } });
       checkbox.checked = (entity?.roles || [role]).includes(value);
       roleInputs[value] = checkbox;
       roles.appendChild(create('label', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, [checkbox, document.createTextNode(label)]));
