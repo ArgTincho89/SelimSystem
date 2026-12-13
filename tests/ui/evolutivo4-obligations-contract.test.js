@@ -74,6 +74,21 @@ describe('Evolutivo 4 obligation card contract', () => {
     expect(page.selectOccurrences(undefined, '2026-11-11')).toEqual([]);
   });
 
+  it('shows only the occurrences of the filtered status', () => {
+    const occurrences = [
+      { id: 'f', date: '2027-01-10', status: 'expected' },
+      { id: 'a', date: '2026-09-10', status: 'overdue' },
+      { id: 'b', date: '2026-10-10', status: 'paid' },
+      { id: 'c', date: '2026-10-20', status: 'overdue' },
+      { id: 'e', date: '2026-12-10', status: 'expected' }
+    ];
+    expect(page.selectOccurrences(occurrences, '2026-11-11', 'overdue').map(item => item.id)).toEqual(['a', 'c']);
+    expect(page.selectOccurrences(occurrences, '2026-11-11', 'pending').map(item => item.id)).toEqual(['e']);
+    expect(page.selectOccurrences(occurrences, '2026-11-11', 'paid').map(item => item.id)).toEqual(['b']);
+    expect(page.selectOccurrences(occurrences, '2027-02-01', 'pending').map(item => item.id)).toEqual(['e']);
+    expect(page.selectOccurrences(occurrences, '2026-11-11', 'resolved')).toEqual([]);
+  });
+
   it('badges every row with dueBadge', () => {
     expect(source).toContain('dueBadge(occurrence)');
     expect(source).toContain('className: badge.className');

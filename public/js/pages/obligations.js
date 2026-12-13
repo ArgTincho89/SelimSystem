@@ -136,14 +136,21 @@ const ObligationsPage = {
 
   // Occurrences shown on a card: every unpaid overdue one, plus the first pending one from today on.
   // When the list is filtered by status, only the occurrences of that status are shown so a "Vencidas"
-  // filter never displays the next pending occurrence of the same obligation.
+  // filter never displays the next pending occurrence of the same obligation. "Pendientes" keeps showing a
+  // single row (the next one from today on) because occurrences are generated a year ahead.
   STATUS_OCCURRENCE_STATUSES: { pending: ['expected', 'confirmed', 'partial'], partial: ['partial'], paid: ['paid'], resolved: ['resolved'], overdue: ['overdue'] },
 
   selectOccurrences(occurrences, today = getToday(), status = '') {
+    const byDate = list => [...list].sort((a, b) => a.date.localeCompare(b.date));
     const statuses = this.STATUS_OCCURRENCE_STATUSES[status];
-    if (statuses) return (occurrences || []).filter(occurrence => statuses.includes(occurrence.status));
+    if (statuses) {
+      const matching = byDate((occurrences || []).filter(occurrence => statuses.includes(occurrence.status)));
+      if (status !== 'pending') return matching;
+      const next = matching.find(occurrence => occurrence.date >= today) || matching[0];
+      return next ? [next] : [];
+    }
     const open = (occurrences || []).filter(occurrence => !['paid', 'resolved', 'cancelled'].includes(occurrence.status));
-    const sorted = [...open].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = byDate(open);
     const overdue = sorted.filter(occurrence => occurrence.status === 'overdue');
     const next = sorted.find(occurrence => occurrence.status !== 'overdue' && occurrence.date >= today);
     return next ? [...overdue, next] : overdue;
