@@ -1283,8 +1283,8 @@ a[aria-busy="true"] {
   position: fixed;
   right: var(--space-md);
   bottom: calc(var(--navbar-height) + var(--safe-bottom) + var(--space-md));
-  width: var(--help-width, 460px);
-  height: var(--help-height, 600px);
+  width: var(--help-width, 552px);
+  height: var(--help-height, 720px);
   max-width: calc(100vw - 2 * var(--space-md));
   max-height: calc(100dvh - var(--navbar-height) - var(--safe-bottom) - 2 * var(--space-md));
   display: flex;

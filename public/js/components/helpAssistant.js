@@ -11,8 +11,8 @@ const HelpAssistant = {
   SIZE_KEY: 'pate_help_size',
   MIN_WIDTH: 320,
   MIN_HEIGHT: 360,
-  DEFAULT_WIDTH: 460,
-  DEFAULT_HEIGHT: 600,
+  DEFAULT_WIDTH: 552,
+  DEFAULT_HEIGHT: 720,
   WIDE_FROM: 620,
   KEY_STEP: 24,
 
