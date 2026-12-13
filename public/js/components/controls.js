@@ -81,8 +81,11 @@ const Controls = {
     this.labelButton(control);
     select.addEventListener('change', () => this.syncSelect(control));
     select.addEventListener('focus', () => button.focus());
-    new MutationObserver(() => {
-      this.syncSelect(control);
+    // Style-only changes (FitText resizing the font, for example) refresh the button but never repaint an open
+    // list: repainting replaces the option under the pointer and the click is lost.
+    new MutationObserver(records => {
+      const styleOnly = records.every(record => record.type === 'attributes' && record.attributeName === 'style');
+      this.syncSelect(control, { repaint: !styleOnly });
       this.labelButton(control);
     }).observe(select, { childList: true, subtree: true, attributes: true, characterData: true, attributeFilter: ['disabled', 'style', 'hidden', 'aria-label', 'required', 'class', 'label', 'selected'] });
 
@@ -114,7 +117,7 @@ const Controls = {
     }
   },
 
-  syncSelect(control) {
+  syncSelect(control, { repaint = true } = {}) {
     const { select, button, wrapper } = control;
     const option = select.options[select.selectedIndex];
     const text = option ? option.text.trim() : '';
@@ -125,7 +128,7 @@ const Controls = {
     button.classList.toggle('is-invalid', select.classList.contains('is-invalid') || select.getAttribute('aria-invalid') === 'true');
     const hidden = select.hidden || select.style.display === 'none' || select.classList.contains('hidden');
     wrapper.hidden = hidden;
-    if (control.popover && this.open === control) this.renderOptions(control);
+    if (repaint && control.popover && this.open === control) this.renderOptions(control);
   },
 
   options(select) {

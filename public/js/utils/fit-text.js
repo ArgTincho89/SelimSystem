@@ -6,6 +6,7 @@ const FitText = {
   SELECTOR: 'input[placeholder], select',
   canvas: null,
   fittedWidth: new WeakMap(),
+  baseSizes: new WeakMap(),
   observed: new WeakSet(),
   resizeObserver: null,
   scheduled: false,
@@ -43,14 +44,26 @@ const FitText = {
     }
   },
 
+  // Writes the style at most once per fit and only when the size really changes: clearing it first to read the
+  // base size made every fit mutate the select twice, which the dropdown (Controls) reacts to by repainting
+  // its open list, which scheduled another fit — an endless loop that swallowed clicks on the options.
+  baseSize(element, style) {
+    const ownSize = element.tagName === 'SELECT' && element.style.fontSize;
+    if (!ownSize || !this.baseSizes.has(element)) {
+      if (ownSize) element.style.fontSize = '';
+      this.baseSizes.set(element, parseFloat(getComputedStyle(element).fontSize));
+      if (ownSize) element.style.fontSize = ownSize;
+    }
+    return this.baseSizes.get(element) || parseFloat(style.fontSize);
+  },
+
   fit(element) {
     if (!element.isConnected || !element.clientWidth) return;
     const text = this.textFor(element);
-    this.apply(element, null);
-    if (!text) return;
+    if (!text) { this.apply(element, null); return; }
     const style = getComputedStyle(element);
     const available = element.clientWidth - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0);
-    const baseSize = parseFloat(style.fontSize);
+    const baseSize = this.baseSize(element, style);
     const font = `${style.fontStyle} ${style.fontWeight} ${baseSize}px ${style.fontFamily}`;
     this.apply(element, this.fittedSize(baseSize, this.measure(text, font), available));
     this.fittedWidth.set(element, element.clientWidth);
