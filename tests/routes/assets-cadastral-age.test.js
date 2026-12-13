@@ -41,6 +41,21 @@ describe('Asset cadastral identification, construction date and age', () => {
     expect((await create({ cadastralId: 'x'.repeat(100) })).status).toBe(201);
   });
 
+  it('stores, clears and validates the deed and registry fields', async () => {
+    const res = await create({ deedNumber: ' 1234 ', deedDate: '2015-04-20', registryNumber: ' MAT-99 ', constructionEndDate: '2016-01-31' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ deedNumber: '1234', deedDate: '2015-04-20', registryNumber: 'MAT-99', constructionEndDate: '2016-01-31' });
+    const kept = await agent.put(`/api/assets/${res.body.id}/form`).send(form({}));
+    expect(kept.body).toMatchObject({ deedNumber: '1234', constructionEndDate: '2016-01-31' });
+    const cleared = await agent.put(`/api/assets/${res.body.id}/form`).send(form({ deedNumber: '', deedDate: null, registryNumber: '', constructionEndDate: '' }));
+    expect(cleared.status).toBe(200);
+    expect(cleared.body).toMatchObject({ deedNumber: null, deedDate: null, registryNumber: null, constructionEndDate: null });
+    expect((await create({ deedNumber: 'x'.repeat(101) })).body.error).toBe('El número de escritura no puede superar los 100 caracteres');
+    expect((await create({ registryNumber: 'x'.repeat(101) })).body.error).toBe('El número de matrícula no puede superar los 100 caracteres');
+    expect((await create({ deedDate: '2020-02-31' })).body.error).toBe('La fecha de escritura no es válida');
+    expect((await create({ constructionEndDate: '31/01/2016' })).body.error).toBe('La fecha de final de obra no es válida');
+  });
+
   it('returns the age computed from the construction date', async () => {
     const res = await create({ constructionDate: '2010-03-15' });
     expect(res.status).toBe(201);
