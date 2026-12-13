@@ -2107,26 +2107,48 @@ const AssistantFlows = (() => {
       options: async () => [{ value: today(), label: `Hoy (${day(today())})` }, ...[1, 2, 3].map(offset => ({ value: firstOfMonth(offset), label: `Desde el 1 de ${monthName(firstOfMonth(offset))}` }))] }
   ];
 
+  // Asset first, then only that asset's obligations: with many obligations a single list is too long to scan.
+  // keep(obligation) limits which obligations count (for example, only those with an editable due date).
+  const editAssetStep = (ctx, keep, why, empty = 'No hay obligaciones cargadas.') => ({
+    key: 'asset', type: 'choose', ask: '¿De qué bien es la obligación?', why, empty,
+    options: async () => {
+      const [list, items] = await Promise.all([assets(ctx), obligations(ctx)]);
+      const counts = new Map();
+      items.filter(keep).forEach(item => counts.set(item.assetId || '__none__', (counts.get(item.assetId || '__none__') || 0) + 1));
+      const plural = count => `${count} ${count === 1 ? 'obligación' : 'obligaciones'}`;
+      const options = list.filter(asset => counts.has(asset.id)).map(asset => ({ value: asset.id, label: asset.name, hint: plural(counts.get(asset.id)) }));
+      if (counts.has('__none__')) options.push({ value: '__none__', label: 'Obligaciones que no son de ningún bien', hint: plural(counts.get('__none__')) });
+      return options;
+    },
+    apply: async (c, value) => showObligationsOf(value),
+    label: (value, c) => (value === '__none__' ? 'Sin bien' : assetName(c, value))
+  });
+  const obligationsOfAsset = async (ctx, keep) => (await obligations(ctx))
+    .filter(item => keep(item) && (ctx.a.asset === '__none__' ? !item.assetId : item.assetId === ctx.a.asset));
+
   editFlow({
     id: 'obl.edit', title: 'Editar una obligación',
     hint: 'Un impuesto, servicio o cuenta a pagar: nombre, importe, fechas, quién paga…',
     keywords: [...editKeywords(['obligacion', 'cuenta a pagar', 'impuesto', 'servicio', 'expensas']), 'cambiar importe estimado', 'cambiar responsable de la obligacion', 'cambiar frecuencia'],
     intro: 'Vamos a editar una obligación (una cuenta, impuesto o servicio a pagar). Abro su ficha y me decís qué cambiar. Si ya tiene pagos, al final te pido desde qué fecha se aplican los cambios.',
     start: async () => D.go('/obligations'),
-    steps: ctx => [{
-      key: 'obligation', type: 'choose', ask: '¿Qué obligación querés editar?', why: 'Marco la tarjeta y abro «Editar».',
-      options: async () => (await obligations(ctx)).map(item => ({ value: item.id, label: item.title, hint: [item.providerName, item.assetName].filter(Boolean).join(' · ') })),
-      empty: 'No hay obligaciones cargadas.',
+    steps: ctx => [editAssetStep(ctx, () => true, 'Primero el bien, así te muestro solo sus obligaciones.'), {
+      key: 'obligation', type: 'choose', ask: '¿Qué obligación querés editar?', why: 'Estas son las obligaciones de ese bien. Marco la tarjeta y abro «Editar».',
+      options: async () => (await obligationsOfAsset(ctx, () => true)).map(item => ({
+        value: item.id, label: item.title,
+        hint: [item.providerName, item.recurrenceFrequency ? ObligationsPage.frequencyLabel(item.recurrenceFrequency) : 'Única vez'].filter(Boolean).join(' · ')
+      })),
+      empty: 'Ese bien no tiene obligaciones.',
       apply: async (c, value) => {
         c.cache.record = (await obligations(c)).find(item => item.id === value) || null;
-        await showObligationsOf('__none__');
+        await showObligationsOf(c.a.asset);
         const card = await focusObligation(value);
         if (!card) throw new Error('No encontré la obligación en la pantalla.');
         await D.click([...card.querySelectorAll('button.btn-secondary')].find(item => item.textContent.trim() === 'Editar'));
         await D.dialog('Editar obligación', 10000);
       }
     }, ...editSteps(ctx, obligationFields())],
-    summary: ctx => ({ title: 'Voy a editar esta obligación', lines: [`Obligación: ${ctx.labels.obligation}`, ...editSummaryLines(ctx)], note: obligationHasPayments(ctx) ? 'Los pagos ya registrados no se modifican.' : '' }),
+    summary: ctx => ({ title: 'Voy a editar esta obligación', lines: [`Bien: ${ctx.labels.asset}`, `Obligación: ${ctx.labels.obligation}`, ...editSummaryLines(ctx)], note: obligationHasPayments(ctx) ? 'Los pagos ya registrados no se modifican.' : '' }),
     commit: async ctx => {
       const dialog = D.top();
       await D.click($$('.modal-footer button, button', dialog).find(item => item.textContent.trim() === 'Guardar cambios'));
@@ -2154,15 +2176,15 @@ const AssistantFlows = (() => {
     keywords: [...editKeywords(['vencimiento', 'importe real', 'factura de un mes']), 'cambiar importe de un vencimiento', 'vino otro importe'],
     intro: 'Vamos a editar un vencimiento: el importe real que vino en la factura. Podés cambiar solo ese o también los siguientes.',
     start: async () => D.go('/obligations'),
-    steps: ctx => [{
-      key: 'obligation', type: 'choose', ask: '¿De qué obligación es el vencimiento?',
-      why: 'Solo aparecen las que tienen vencimientos sin pagar. Los pagados, cancelados o resueltos no se editan: primero hay que revertir el pago o anular la resolución.',
-      options: async () => (await obligations(ctx)).filter(item => editableOccurrences(item).length)
-        .map(item => ({ value: item.id, label: item.title, hint: [item.providerName, item.assetName].filter(Boolean).join(' · ') })),
-      empty: 'No hay vencimientos sin pagar para editar.',
+    steps: ctx => [editAssetStep(ctx, item => editableOccurrences(item).length > 0,
+      'Solo aparecen los bienes con vencimientos sin pagar. Los pagados, cancelados o resueltos no se editan: primero hay que revertir el pago o anular la resolución.',
+      'No hay vencimientos sin pagar para editar.'), {
+      key: 'obligation', type: 'choose', ask: '¿De qué obligación es el vencimiento?', why: 'Estas son las obligaciones de ese bien con vencimientos sin pagar.',
+      options: async () => (await obligationsOfAsset(ctx, item => editableOccurrences(item).length > 0)).map(item => ({ value: item.id, label: item.title, hint: item.providerName || '' })),
+      empty: 'Ese bien no tiene vencimientos sin pagar.',
       apply: async (c, value) => {
         c.cache.record = (await obligations(c)).find(item => item.id === value) || null;
-        await showObligationsOf('__none__');
+        await showObligationsOf(c.a.asset);
         await focusObligation(value);
       }
     }, {
@@ -2194,7 +2216,7 @@ const AssistantFlows = (() => {
       label: value => (value === '__keep__' ? 'Sin cambios' : value === null ? 'Borradas' : value),
       apply: async (c, value) => { if (value !== '__keep__') D.set(D.field(D.top(), 'Notas del vencimiento'), value || ''); }
     }],
-    summary: ctx => ({ title: 'Voy a editar este vencimiento', lines: [`Obligación: ${ctx.labels.obligation}`, `Vencimiento: ${ctx.labels.occurrence}`, ...editSummaryLines(ctx)] }),
+    summary: ctx => ({ title: 'Voy a editar este vencimiento', lines: [`Bien: ${ctx.labels.asset}`, `Obligación: ${ctx.labels.obligation}`, `Vencimiento: ${ctx.labels.occurrence}`, ...editSummaryLines(ctx)] }),
     commit: clickSave('Guardar vencimiento'),
     success: () => 'Listo: guardé el vencimiento.'
   });

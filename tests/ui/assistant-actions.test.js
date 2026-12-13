@@ -206,6 +206,14 @@ describe('Action assistant edit cases', () => {
     expect(runner.current().options.map(option => option.flow)).toEqual(EDITS);
   });
 
+  it('asks the asset before the obligation, so the list only shows the obligations of that asset', () => {
+    const ctx = { a: {}, cache: {}, labels: {} };
+    ['obl.edit', 'occ.edit'].forEach(id => {
+      const keys = AssistantFlows.byId[id].steps(ctx).map(step => step.key);
+      expect(keys.slice(0, 2)).toEqual(['asset', 'obligation']);
+    });
+  });
+
   it('finds the edit case first from everyday words (editar, modificar, corregir, cambiar)', () => {
     const first = text => AssistantFlows.search(text)[0].id;
     expect(first('editar un inquilino')).toBe('entity.tenant.edit');
