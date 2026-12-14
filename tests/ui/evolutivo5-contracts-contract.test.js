@@ -21,7 +21,7 @@ describe('Evolutivo 5 contracts and lifecycle UI contract', () => {
       expect(source).toContain('card.futureDueDates.forEach(value => date.appendChild(');
       expect(source).toContain('API.rentals.previewCondition(contractId, current)');
       expect(source).toContain("textContent: 'Guardar ajuste', disabled: true");
-      expect(source).toContain('API.rentals.addCondition(contractId, input())');
+      expect(source).toContain('API.rentals.addCondition(contractId, { ...input(), rewriteCollections })');
       expect(read('js/api.js')).toContain('/conditions/preview');
     });
 
@@ -35,7 +35,7 @@ describe('Evolutivo 5 contracts and lifecycle UI contract', () => {
       expect(text).toContain('Se actualizarán 5 períodos futuros no cobrados.');
       const skipped = RentalModal.previewText({ effectiveDate: '2026-12-01', previousAmount: 1, newAmount: 2, affectedDates: ['a'], skippedCollectedDates: ['b'] }, card);
       expect(skipped).toContain('Se actualizarán 1 período futuro no cobrado.');
-      expect(skipped).toContain('Un período ya cobrado se mantiene sin cambios.');
+      expect(skipped).toContain('Hay un período ya cobrado: al guardar elegís si corregirlos o dejarlos como están.');
     });
   });
 

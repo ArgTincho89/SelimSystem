@@ -226,7 +226,9 @@ function planCondition(db, userId, contract, input) {
     return { error: `Solo se puede actualizar de forma retroactiva hasta ${RETRO_DUE_DATES} vencimientos anteriores`, status: 409 };
   }
   const old = conditionsFor(db, userId, contract.id);
-  if (old.some(item => item.effectiveDate === input.effectiveDate)) return { error: 'Ya existe una condición para esa fecha efectiva' };
+  // A condition on the same date is overwritten: a wrong adjustment gets corrected in place.
+  const replaced = old.find(item => item.effectiveDate === input.effectiveDate) || null;
+  const next = old.find(item => item.effectiveDate > input.effectiveDate) || null;
   const occurrences = db.findAll('rentOccurrences', userId).filter(item => item.contractId === contract.id && item.date >= input.effectiveDate);
   const previous = [...old].filter(item => item.effectiveDate < input.effectiveDate).pop();
   const previousMinor = previous?.rentMinor || contract.initialRentMinor;
@@ -258,7 +260,7 @@ function planCondition(db, userId, contract, input) {
   return { plan: {
     method, effectiveDate: input.effectiveDate, rentMinor, adjustmentValue, indexValue, baseIndexValue,
     periodicity: input.periodicity || previous?.periodicity || contract.periodicity, previousConditionId: previous?.id || null, previousMinor,
-    supersede, skipped
+    supersede, skipped, replacedConditionId: replaced?.id || null, nextEffectiveDate: next?.effectiveDate || null
   } };
 }
 
@@ -270,7 +272,46 @@ function conditionImpact(db, userId, contract, plan) {
   const conditions = [...conditionsFor(db, userId, contract.id), { effectiveDate: plan.effectiveDate, periodicity: plan.periodicity }];
   const skippedDates = new Set(plan.skipped.map(item => item.date));
   const dates = occurrenceDates(contract, through, conditions).filter(date => date >= plan.effectiveDate);
-  return { affectedDates: dates.filter(date => !skippedDates.has(date)), skippedCollectedDates: [...skippedDates].sort() };
+  const newAmount = ledger.fromMinorUnits(grossMinor(plan.rentMinor, contract.ivaPercent), contract.currencyCode);
+  const collectedPeriods = plan.skipped.map(item => ({
+    occurrenceId: item.id, date: item.date, rentAmount: item.rentAmount, newAmount,
+    paidAmount: ledger.fromMinorUnits(allocatedForOccurrence(db, userId, item.id).reduce((sum, row) => sum + row.amountMinor, 0), item.currencyCode),
+    rewritable: Boolean(rewritableCollection(db, userId, item, plan))
+  })).sort((a, b) => a.date.localeCompare(b.date));
+  return { affectedDates: dates.filter(date => !skippedDates.has(date)), skippedCollectedDates: [...skippedDates].sort(), collectedPeriods, replacesExisting: Boolean(plan.replacedConditionId) };
+}
+
+/**
+ * The collection of a collected period that "Actualizar alquiler" may rewrite to the new amount, or null: the period
+ * is paid by one collection that pays nothing else, has no dependent movement and is before the next condition.
+ */
+function rewritableCollection(db, userId, occurrence, plan) {
+  if (plan.nextEffectiveDate && occurrence.date >= plan.nextEffectiveDate) return null;
+  const allocations = allocatedForOccurrence(db, userId, occurrence.id);
+  if (allocations.length !== 1) return null;
+  const collection = db.findById('rentCollections', allocations[0].collectionId, userId);
+  if (!collection || collection.reversedAt) return null;
+  if (db.findAll('rentCollectionAllocations', userId).filter(item => item.collectionId === collection.id).length !== 1) return null;
+  const transaction = db.findById('transactions', collection.transactionId, userId);
+  const mirror = collection.mirrorTransactionId ? db.findById('transactions', collection.mirrorTransactionId, userId) : null;
+  if (!transaction || [transaction, mirror].some(item => item && movementDependents.dependentMovement(db, userId, item, { claims: false }))) return null;
+  return { collection, allocation: allocations[0], transaction, mirror };
+}
+
+// Moves a collected period to the new rent and its collection (allocation, income and mirror movements) to `amountMinor`.
+function rewriteCollectedPeriod(db, userId, contract, occurrence, plan, conditionId, amountMinor) {
+  const { collection, allocation, transaction, mirror } = rewritableCollection(db, userId, occurrence, plan);
+  const rentMinor = grossMinor(plan.rentMinor, contract.ivaPercent);
+  const money = minor => ledger.fromMinorUnits(minor, contract.currencyCode);
+  db.update('rentOccurrences', occurrence.id, { rentMinor, rentAmount: money(rentMinor), netMinor: plan.rentMinor, ivaMinor: rentMinor - plan.rentMinor, conditionId }, userId);
+  db.update('rentCollectionAllocations', allocation.id, { amountMinor, amount: money(amountMinor) }, userId);
+  db.update('rentCollections', collection.id, { amountMinor, amount: money(amountMinor), previousAmountMinor: collection.amountMinor, rewrittenByConditionId: conditionId }, userId);
+  [transaction, mirror].filter(Boolean).forEach(item => {
+    db.update('transactions', item.id, { amountMinor, monto: money(amountMinor) }, userId);
+    // Same rule as "Deshacer cobro": a reconciled account that counted this movement needs a new reconciliation.
+    const account = db.findById('accounts', item.accountId, userId);
+    if (account && account.reconciled && (account.includedMovementIds || []).includes(item.id)) db.update('accounts', account.id, { reconciled: false }, userId);
+  });
 }
 
 /** Read-only dry run of "Actualizar alquiler" (the same rule as `applyCondition`). Amounts include IVA. */
@@ -291,16 +332,45 @@ function applyCondition(db, userId, contract, input) {
   const planned = planCondition(db, userId, contract, input);
   if (planned.error) return planned;
   const { plan } = planned;
-  const condition = db.create('rentalConditions', {
+  // Collected periods the user chose to correct: [{ occurrenceId, amount }], all validated before any write.
+  const requested = input.rewriteCollections ?? [];
+  if (!Array.isArray(requested)) return { error: 'Los cobros a corregir deben ser una lista' };
+  const grossNew = grossMinor(plan.rentMinor, contract.ivaPercent);
+  const rewrites = [];
+  for (const entry of requested) {
+    const occurrence = plan.skipped.find(item => item.id === entry?.occurrenceId);
+    if (!occurrence || !rewritableCollection(db, userId, occurrence, plan)) return { error: 'Uno de los cobros a corregir no se puede modificar' };
+    if (rewrites.some(item => item.occurrence.id === occurrence.id)) return { error: 'Un cobro a corregir está repetido' };
+    const amountMinor = ledger.moneyInput(entry.amount, contract.currencyCode);
+    if (amountMinor === null || amountMinor > grossNew) return { error: 'El importe corregido debe ser positivo y no superar el nuevo alquiler' };
+    rewrites.push({ occurrence, amountMinor });
+  }
+  const fields = {
     contractId: contract.id, effectiveDate: plan.effectiveDate, method: plan.method,
     rentMinor: plan.rentMinor, rentAmount: ledger.fromMinorUnits(plan.rentMinor, contract.currencyCode),
     adjustmentValue: plan.adjustmentValue, indexValue: plan.indexValue, baseIndexValue: plan.baseIndexValue, periodicity: plan.periodicity,
     previousConditionId: plan.previousConditionId
-  }, userId);
-  plan.supersede.forEach(item => db.update('rentOccurrences', item.id, {
-    cancelled: true, cancelledAt: new Date().toISOString(), supersededByConditionId: condition.id
-  }, userId));
-  return { condition, skippedCollectedDates: plan.skipped.map(item => item.date).sort(), updatedDates: plan.supersede.map(item => item.date).sort() };
+  };
+  const snapshot = ['rentalConditions', 'rentOccurrences', 'rentCollectionAllocations', 'rentCollections', 'transactions', 'accounts'].map(name => [name, db.findAll(name, userId)]);
+  try {
+    const condition = plan.replacedConditionId
+      ? db.update('rentalConditions', plan.replacedConditionId, { ...fields, replacedAt: new Date().toISOString() }, userId)
+      : db.create('rentalConditions', fields, userId);
+    plan.supersede.forEach(item => db.update('rentOccurrences', item.id, {
+      cancelled: true, cancelledAt: new Date().toISOString(), supersededByConditionId: condition.id
+    }, userId));
+    rewrites.forEach(item => rewriteCollectedPeriod(db, userId, contract, item.occurrence, plan, condition.id, item.amountMinor));
+    const rewritten = new Set(rewrites.map(item => item.occurrence.id));
+    return {
+      condition, skippedCollectedDates: plan.skipped.filter(item => !rewritten.has(item.id)).map(item => item.date).sort(),
+      updatedDates: [...plan.supersede, ...rewrites.map(item => item.occurrence)].map(item => item.date).sort()
+    };
+  } catch {
+    db.clearCache();
+    try { snapshot.forEach(([name, rows]) => db.replace(name, userId, rows)); } catch { /* best effort restore */ }
+    db.clearCache();
+    return { error: 'No se pudo guardar el ajuste', status: 500 };
+  }
 }
 
 function allocatedForOccurrence(db, userId, occurrenceId) {

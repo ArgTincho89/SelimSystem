@@ -1396,9 +1396,11 @@ const HelpTree = (() => {
         'En "Ver alquiler" tocá "Actualizar alquiler".',
         'Elegí la modalidad, el "Tipo de actualización" (importe manual, porcentaje o índice) y la "Fecha efectiva (vencimiento)".',
         'Podés elegir un vencimiento próximo o, de forma retroactiva, uno de los últimos 3 vencimientos pasados.',
-        'Revisá la vista previa ("Desde mes, el alquiler pasa de X a Y...") y tocá "Guardar ajuste".'
+        'Revisá la vista previa ("Desde mes, el alquiler pasa de X a Y...") y tocá "Guardar ajuste".',
+        'Si esa fecha ya tenía una actualización, la nueva la reemplaza.',
+        'Si el ajuste alcanza meses ya cobrados, se abre "Meses ya cobrados": marcá los que querés corregir y su nuevo importe cobrado; los demás quedan como están.'
       ],
-      tip: 'Los períodos ya cobrados no cambian ("Un período ya cobrado se mantiene"); los pasados sin cobrar toman el nuevo importe.'
+      tip: 'Los vencimientos pasados sin cobrar toman el nuevo importe automáticamente.'
     },
     {
       id: 'rent-chg-edit',

@@ -184,11 +184,12 @@ const RentalModal = {
     const field = (label, control) => create('label', { className: 'form-group', style: { display: 'grid', gap: '4px', margin: '0' } }, [create('span', { textContent: label }), control]);
     const rows = { manual: field(`Nuevo importe (${card.currencyCode})`, amount), percentage: field('Porcentaje de aumento', percentage), index: create('div', { style: { display: 'grid', gap: '10px' } }, [field('Índice actual', indexValue), field('Índice base', baseIndex)]) };
     body.append(field('Tipo de actualización', method), field('Fecha efectiva (vencimiento)', date), rows.manual, rows.percentage, rows.index);
-    if (pastDueDates.length) body.appendChild(create('small', { className: 'text-muted', textContent: 'Podés elegir hasta 3 vencimientos anteriores. Los períodos ya cobrados conservan su importe.' }));
+    if (pastDueDates.length) body.appendChild(create('small', { className: 'text-muted', textContent: 'Podés elegir hasta 3 vencimientos anteriores. Si hay meses ya cobrados, al guardar elegís si corregirlos.' }));
     const note = create('p', { className: 'text-muted', role: 'status', style: { margin: '0' }, textContent: card.futureDueDates.length || pastDueDates.length ? 'Completá los datos para ver la previsualización.' : 'Este contrato no tiene vencimientos para ajustar.' });
     body.appendChild(note);
     const save = create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Guardar ajuste', disabled: true });
     let valid = false;
+    let preview = null;
     const input = () => {
       const data = { method: method.value, effectiveDate: date.value };
       if (method.value === 'manual') data.rentAmount = MoneyInput.value(amount);
@@ -209,6 +210,7 @@ const RentalModal = {
         const result = await API.rentals.previewCondition(contractId, current);
         if (mine !== token) return;
         note.textContent = this.previewText(result, card);
+        preview = result;
         valid = true;
         save.disabled = false;
       } catch (error) {
@@ -218,18 +220,52 @@ const RentalModal = {
     };
     [method, date, percentage, indexValue, baseIndex].forEach(control => { on(control, 'change', refresh); on(control, 'input', refresh); });
     ['input', 'change', 'blur'].forEach(name => on(amount, name, refresh));
+    // `layers`: the dialogs to close (the collected-periods step sits on top of this one).
+    const submit = async (rewriteCollections = [], layers = 1) => {
+      await API.rentals.addCondition(contractId, { ...input(), rewriteCollections });
+      showToast('Ajuste de alquiler guardado');
+      for (let i = 0; i < layers; i += 1) Modal.hide();
+      await ctx.reload();
+    };
     on(save, 'click', async () => {
       if (!valid) return;
+      if (preview?.collectedPeriods?.length) { this.collectedPeriodsDialog(preview, card, submit); return; }
       save.disabled = true;
-      try {
-        await API.rentals.addCondition(contractId, input());
-        showToast('Ajuste de alquiler guardado');
-        Modal.hide();
-        await ctx.reload();
-      } catch (error) { save.disabled = false; note.textContent = error.message; }
+      try { await submit(); } catch (error) { save.disabled = false; note.textContent = error.message; }
     });
     refresh();
     Modal.push('Actualizar alquiler', body, { width: '520px', footer: create('div', { style: { display: 'flex', gap: '8px' } }, [create('button', { className: 'btn btn-ghost', type: 'button', textContent: 'Cancelar', onClick: () => Modal.hide() }), save]) });
+    return body;
+  },
+
+  // Second step of "Actualizar alquiler" when the adjustment reaches collected periods: per month, keep the
+  // collection as it is or correct it to a new amount (defaults to the new rent). The adjustment applies either way.
+  collectedPeriodsDialog(preview, card, submit) {
+    const body = create('div', { className: 'rental-collected-periods', style: { display: 'grid', gap: '10px' } });
+    body.appendChild(create('p', { style: { margin: '0' }, textContent: 'Estos meses ya tienen un cobro registrado con el importe anterior. Elegí cuáles querés corregir al nuevo valor; los demás quedan como están.' }));
+    const rows = preview.collectedPeriods.map(period => {
+      const label = `${formatMonthLabel(period.date.slice(0, 7))} · cobrado ${formatearMonedaConCodigo(period.paidAmount, card.currencyCode)}`;
+      const check = create('input', { type: 'checkbox', disabled: !period.rewritable, 'aria-label': `Corregir cobro de ${label}` });
+      const amount = MoneyInput.create({ currency: card.currencyCode, value: period.newAmount, ariaLabel: `Nuevo importe cobrado de ${label}` });
+      amount.disabled = true;
+      on(check, 'change', () => { amount.disabled = !check.checked; });
+      body.appendChild(create('div', { className: 'card', dataset: { collectedPeriod: period.occurrenceId }, style: { padding: '8px', display: 'grid', gap: '6px' } }, [
+        create('label', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, [check, create('span', { textContent: label })]),
+        period.rewritable ? amount : create('small', { className: 'text-muted', textContent: 'Este cobro no se puede corregir desde acá (tiene pagos parciales o movimientos asociados).' })
+      ]));
+      return { period, check, amount };
+    });
+    const error = create('p', { className: 'text-danger', role: 'alert', style: { margin: '0' } });
+    body.appendChild(error);
+    const confirm = create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Guardar ajuste' });
+    on(confirm, 'click', async () => {
+      confirm.disabled = true;
+      error.textContent = '';
+      try {
+        await submit(rows.filter(row => row.check.checked).map(row => ({ occurrenceId: row.period.occurrenceId, amount: MoneyInput.value(row.amount) })), 2);
+      } catch (failure) { confirm.disabled = false; error.textContent = failure.message; }
+    });
+    Modal.push('Meses ya cobrados', body, { width: '520px', footer: create('div', { style: { display: 'flex', gap: '8px' } }, [create('button', { className: 'btn btn-ghost', type: 'button', textContent: 'Volver', onClick: () => Modal.hide() }), confirm]) });
     return body;
   },
 
@@ -242,7 +278,7 @@ const RentalModal = {
     const retro = (card.pastDueDates || []).includes(preview.effectiveDate);
     const periods = `${count} período${count === 1 ? '' : 's'}${retro ? '' : ` futuro${count === 1 ? '' : 's'}`} no cobrado${count === 1 ? '' : 's'}${retro ? ' (incluye vencimientos pasados)' : ''}`;
     const text = `Desde ${month.charAt(0).toLowerCase()}${month.slice(1)}, el alquiler pasa de ${formatearMonedaConCodigo(preview.previousAmount, card.currencyCode)} a ${formatearMonedaConCodigo(preview.newAmount, card.currencyCode)}. Se actualizarán ${periods}.`;
-    return skipped ? `${text} ${skipped === 1 ? 'Un período ya cobrado se mantiene' : `${skipped} períodos ya cobrados se mantienen`} sin cambios.` : text;
+    return skipped ? `${text} ${skipped === 1 ? 'Hay un período ya cobrado' : `${skipped} períodos ya cobrados`}: al guardar elegís si corregirlos o dejarlos como están.` : text;
   },
 
   finishRental(ctx) {
