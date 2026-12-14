@@ -40,7 +40,7 @@ describe('PATCH /api/obligations/:id/responsibility', () => {
 
   afterAll(() => cleanupTestDb());
 
-  it('pins past and paid history and only moves future unpaid occurrences to the tenant', async () => {
+  it('pins paid history and moves unpaid occurrences since the rental start to the tenant', async () => {
     const created = await create();
     const before = (await agent.get(`/api/obligations/${created.body.id}`)).body.occurrences;
     const paid = before.find(item => item.date < today);
@@ -52,7 +52,9 @@ describe('PATCH /api/obligations/:id/responsibility', () => {
     expect(res.body.rentalContractId).toBeTruthy();
     const after = res.body.occurrences;
     expect(after.find(item => item.id === paid.id).status).toBe('paid');
-    after.filter(item => item.date < today).forEach(item => expect(item.responsibilityType).toBe('owner'));
+    expect(after.find(item => item.id === paid.id).responsibilityType).toBe('owner');
+    // The rental started in 2025: past unpaid due dates belong to the tenant too.
+    after.filter(item => item.date < today && item.id !== paid.id).forEach(item => expect(item.responsibilityType).toBeUndefined());
     const future = after.find(item => item.date >= today);
     expect(future.responsibilityType).toBeUndefined();
     expect(future.tenantDueAmount).toBe(100);
