@@ -182,7 +182,14 @@ const RentalModal = {
     const indexValue = create('input', { className: 'form-control', type: 'number', min: '0.000001', step: '0.000001', 'aria-label': 'Valor de índice actual' });
     const baseIndex = create('input', { className: 'form-control', type: 'number', min: '0.000001', step: '0.000001', 'aria-label': 'Valor de índice base' });
     const field = (label, control) => create('label', { className: 'form-group', style: { display: 'grid', gap: '4px', margin: '0' } }, [create('span', { textContent: label }), control]);
-    const rows = { manual: field(`Nuevo importe (${card.currencyCode})`, amount), percentage: field('Porcentaje de aumento', percentage), index: create('div', { style: { display: 'grid', gap: '10px' } }, [field('Índice actual', indexValue), field('Índice base', baseIndex)]) };
+    // With IVA the amount is net (as in the rental form): label it and show the gross total live.
+    const withIva = Number(card.ivaPercent) > 0;
+    const ivaTotal = create('small', { className: 'text-muted', dataset: { totalWithIva: 'true' } });
+    if (withIva) ['input', 'change', 'blur'].forEach(name => on(amount, name, () => {
+      const value = MoneyInput.value(amount);
+      ivaTotal.textContent = value > 0 ? `Total con IVA (${card.ivaPercent}%): ${MoneyInput.format(totalWithIva(value, card.ivaPercent, card.currencyCode), card.currencyCode)}` : '';
+    }));
+    const rows = { manual: create('div', { style: { display: 'grid', gap: '4px' } }, [field(`Nuevo importe${withIva ? ' (sin IVA)' : ''} (${card.currencyCode})`, amount), ivaTotal]), percentage: field('Porcentaje de aumento', percentage), index: create('div', { style: { display: 'grid', gap: '10px' } }, [field('Índice actual', indexValue), field('Índice base', baseIndex)]) };
     body.append(field('Tipo de actualización', method), field('Fecha efectiva (vencimiento)', date), rows.manual, rows.percentage, rows.index);
     if (pastDueDates.length) body.appendChild(create('small', { className: 'text-muted', textContent: 'Podés elegir hasta 3 vencimientos anteriores. Si hay meses ya cobrados, al guardar elegís si corregirlos.' }));
     const note = create('p', { className: 'text-muted', role: 'status', style: { margin: '0' }, textContent: card.futureDueDates.length || pastDueDates.length ? 'Completá los datos para ver la previsualización.' : 'Este contrato no tiene vencimientos para ajustar.' });

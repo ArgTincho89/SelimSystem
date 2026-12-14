@@ -65,6 +65,8 @@ describe('Retroactive rent adjustment (up to 3 past due dates)', () => {
     const source = fs.readFileSync(path.join(__dirname, '../../public/js/pages/rentalModal.js'), 'utf8');
     expect(source).toContain('(retroactivo)');
     expect(source).toContain('Podés elegir hasta 3 vencimientos anteriores. Si hay meses ya cobrados, al guardar elegís si corregirlos.');
+    expect(source).toContain("`Nuevo importe${withIva ? ' (sin IVA)' : ''} (${card.currencyCode})`");
+    expect(source).toContain('Total con IVA (${card.ivaPercent}%)');
   });
 });
 
