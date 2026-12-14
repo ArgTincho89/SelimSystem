@@ -251,6 +251,8 @@ function setResponsibility(db, userId, obligation, type, { pinBefore = null } = 
     const contract = obligation.assetId ? rentals.activeContractFor(db, userId, obligation.assetId) : null;
     if (!contract) return failure('La responsabilidad del inquilino requiere un bien con contrato de alquiler activo');
     rentalContractId = contract.id;
+    // A rental declared after its start (retroactive): unsettled due dates since its start belong to the tenant.
+    if (!pinBefore) pinBefore = contract.startDate;
   }
   const today = ledger.localDateForUser(db, userId);
   const cutoff = pinBefore && pinBefore < today ? pinBefore : today;
@@ -334,6 +336,25 @@ function finalizePendingRentalLinks(db, userId, token, assetId, explicitIds = ne
   return items.length;
 }
 
+/**
+ * Repair for data saved before the retroactive rule in `setResponsibility`: unsettled due dates of a tenant
+ * obligation inside its rental that were pinned to the owner follow the tenant again. Idempotent.
+ */
+function releaseOwnerPinsInsideRental(db, userId) {
+  let changed = 0;
+  db.findAll(COLLECTION, userId).filter(item => item.status !== 'cancelled' && item.responsibilityType === 'tenant' && item.rentalContractId).forEach(obligation => {
+    const contract = db.findById('rentalContracts', obligation.rentalContractId, userId);
+    if (!contract) return;
+    db.findAll(OCCURRENCES, userId).filter(item => item.obligationId === obligation.id && item.responsibilityType === 'owner'
+      && item.date >= contract.startDate && (!contract.endDate || item.date <= contract.endDate)
+      && !paymentTransactions(db, userId, item.id).length && !activeResolution(db, userId, item.id)).forEach(item => {
+      db.update(OCCURRENCES, item.id, { responsibilityType: null, responsibilitySplit: null }, userId);
+      changed += 1;
+    });
+  });
+  return changed;
+}
+
 /** Clears pending links older than 24 hours (abandoned drafts). The obligation stays with the owner. */
 function expirePendingRentalLinks(db, userId, now = Date.now()) {
   const stale = db.findAll(COLLECTION, userId).filter(item => item.pendingRentalLink && now - (Date.parse(item.pendingRentalLink.createdAt) || 0) > PENDING_LINK_MAX_AGE_MS);
@@ -345,7 +366,7 @@ function expirePendingRentalLinks(db, userId, now = Date.now()) {
 function runResponsibilityMaintenance(db) {
   let changed = 0;
   for (const user of db.findAll('users')) {
-    try { changed += reassignEndedTenantObligations(db, user.id) + expirePendingRentalLinks(db, user.id); }
+    try { changed += reassignEndedTenantObligations(db, user.id) + releaseOwnerPinsInsideRental(db, user.id) + expirePendingRentalLinks(db, user.id); }
     catch (error) { console.error('[obligations] responsibility maintenance failed:', error.message); }
   }
   return changed;
