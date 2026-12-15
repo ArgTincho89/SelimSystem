@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../services/email');
+const { allowed: secretaryAllowed } = require('../services/secretary');
 
 const router = express.Router();
 
@@ -78,7 +79,8 @@ router.post('/login', async (req, res) => {
       id: user.id,
       email: user.email,
       nombre: user.nombre,
-      photo: user.photo || null
+      photo: user.photo || null,
+      ...(secretaryAllowed(user.id) ? { secretaryEnabled: true } : {})
     });
   } catch (err) {
     console.error('[LOGIN]', err);
@@ -111,7 +113,8 @@ router.get('/me', (req, res) => {
     id: user.id,
     email: user.email,
     nombre: user.nombre,
-    photo: user.photo || null
+    photo: user.photo || null,
+    ...(secretaryAllowed(user.id) ? { secretaryEnabled: true } : {})
   });
 });
 

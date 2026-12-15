@@ -167,6 +167,7 @@ const ProfilePage = {
     });
     on(logoutBtn, 'click', async () => {
       try {
+        if (typeof SecretaryChat !== 'undefined') SecretaryChat.close(false);
         if (typeof HelpAssistant !== 'undefined') await HelpAssistant.closeBeforeLogout();
         await API.auth.logout();
         App.user = null;

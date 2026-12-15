@@ -1,0 +1,190 @@
+const SecretaryChat = {
+  ROBOT: '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V3M9 16h6M2 11v4m20-4v4"/><circle cx="9" cy="12" r=".8"/><circle cx="15" cy="12" r=".8"/></svg>',
+  MIC: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>',
+  STOP: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  root: null,
+  session: null,
+
+  open() {
+    if (App.user?.secretaryEnabled !== true) return;
+    if (this.session?.userId === App.user.id) { this.els.input.focus(); return; }
+    this.close(false);
+    HelpAssistant.minimize();
+    this.session = { userId: App.user.id, messages: [], busy: false, audio: null };
+    const size = HelpAssistant.loadSize();
+    const title = create('strong', { textContent: 'Secretario virtual' });
+    const close = create('button', { className: 'help-icon-btn', type: 'button', 'aria-label': 'Cerrar Secretario virtual', textContent: '✕', onClick: () => this.close() });
+    const header = create('div', { className: 'help-header' }, [
+      create('span', { innerHTML: this.ROBOT }), create('div', { className: 'help-header-title' }, [title]),
+      create('div', { className: 'help-header-actions' }, [close])
+    ]);
+    const messages = create('div', { className: 'help-messages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Mensajes de Secretario virtual' });
+    const status = create('div', { className: 'secretary-status', role: 'status' });
+    const input = create('textarea', { className: 'form-control help-input', rows: 2, maxlength: 2000, 'aria-label': 'Escribí tu mensaje', placeholder: 'Escribí tu mensaje…' });
+    const mic = create('button', { className: 'btn btn-secondary secretary-mic', type: 'button', 'aria-label': 'Grabar audio', title: 'Grabar audio', innerHTML: this.MIC, 'data-repeatable': 'true', onClick: () => this.toggleRecording() });
+    const send = create('button', { className: 'btn btn-primary help-send', type: 'submit', textContent: 'Enviar' });
+    const form = create('form', { className: 'help-input-bar', 'data-repeatable': 'true' }, [input, mic, send]);
+    const chat = create('section', { className: 'help-chat', 'aria-label': 'Conversación' }, [messages, status, form]);
+    this.root = create('div', { className: 'help-window secretary-window', role: 'dialog', 'aria-modal': 'false', 'aria-label': 'Secretario virtual' }, [
+      header, create('div', { className: 'help-body' }, [chat])
+    ]);
+    this.root.style.setProperty('--help-width', `${size.width}px`);
+    this.root.style.setProperty('--help-height', `${size.height}px`);
+    this.els = { messages, status, input, mic, send };
+    on(form, 'submit', event => { event.preventDefault(); return this.send(); });
+    on(this.root, 'keydown', event => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); }
+    });
+    document.body.appendChild(this.root);
+    this.addMessage('assistant', 'Hola. Te puedo guiar por SelimSystem. Por ahora, los cambios los hacés vos en la aplicación. Podés escribir o tocar el micrófono. OpenAI procesa los mensajes y transcribe el audio. Revisá el texto antes de enviarlo y evitá incluir contraseñas o números de cuenta.');
+    input.focus();
+  },
+
+  close(focus = true) {
+    if (!this.session) return;
+    this.session.controller?.abort();
+    this.releaseAudio(this.session.audio);
+    this.root?.remove();
+    this.root = null;
+    this.session = null;
+    this.els = null;
+    if (focus) $('#navbar [data-action="secretary"]')?.focus();
+  },
+
+  current(session) {
+    return this.session === session && App.user?.id === session.userId;
+  },
+
+  addMessage(role, text) {
+    const side = role === 'user' ? 'user' : 'bot';
+    this.els.messages.appendChild(create('div', { className: `help-msg-row help-msg-row-${side}` }, [
+      create('div', { className: `help-msg help-msg-${side}` }, [create('p', { className: 'help-msg-text help-msg-plain', textContent: text })])
+    ]));
+    this.els.messages.scrollTop = this.els.messages.scrollHeight;
+  },
+
+  syncControls() {
+    const { busy, audio } = this.session;
+    this.els.send.disabled = busy || Boolean(audio);
+    this.els.mic.disabled = busy || Boolean(audio && !audio.recorder);
+    const recording = audio?.recorder?.state === 'recording';
+    const label = recording ? 'Detener grabación' : 'Grabar audio';
+    this.els.mic.innerHTML = recording ? this.STOP : this.MIC;
+    this.els.mic.setAttribute('aria-label', label);
+    this.els.mic.setAttribute('aria-pressed', String(Boolean(recording)));
+    this.els.mic.title = label;
+  },
+
+  async send() {
+    const session = this.session;
+    const text = this.els.input.value.trim();
+    if (!text || session.busy || session.audio) return;
+    const message = { role: 'user', content: text };
+    const messages = [...session.messages.slice(-12), message];
+    session.busy = true;
+    this.els.input.value = '';
+    this.els.input.readOnly = true;
+    this.els.status.textContent = 'Preparando la respuesta…';
+    this.syncControls();
+    try {
+      session.controller = new AbortController();
+      const answer = await API.secretary.chat(messages, session.controller.signal);
+      if (!this.current(session)) return;
+      session.messages = [...messages, { role: 'assistant', content: answer }];
+      this.addMessage('user', text);
+      this.addMessage('assistant', answer);
+      this.els.status.textContent = '';
+    } catch (error) {
+      if (!this.current(session)) return;
+      this.els.input.value = text;
+      this.els.status.textContent = error.message;
+    } finally {
+      if (this.current(session)) {
+        session.busy = false;
+        this.els.input.readOnly = false;
+        this.syncControls();
+        this.els.input.focus();
+      }
+    }
+  },
+
+  releaseAudio(audio) {
+    if (!audio) return;
+    clearTimeout(audio.timer);
+    if (audio.recorder?.state === 'recording') audio.recorder.stop();
+    audio.stream?.getTracks().forEach(track => track.stop());
+  },
+
+  async toggleRecording() {
+    const session = this.session;
+    if (session.busy) return;
+    if (session.audio?.recorder?.state === 'recording') {
+      this.releaseAudio(session.audio);
+      this.syncControls();
+      return;
+    }
+    if (session.audio) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      this.els.status.textContent = 'El micrófono no está disponible en este navegador. Podés escribir tu mensaje.';
+      return;
+    }
+    const audio = { stream: null, recorder: null, chunks: [], timer: null };
+    session.audio = audio;
+    this.syncControls();
+    this.els.status.textContent = 'Esperando permiso para el micrófono…';
+    try {
+      audio.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!this.current(session)) { this.releaseAudio(audio); return; }
+      const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find(type => MediaRecorder.isTypeSupported(type));
+      if (!mimeType) throw new Error('Unsupported recording format');
+      const recorder = new MediaRecorder(audio.stream, { mimeType });
+      audio.recorder = recorder;
+      recorder.ondataavailable = event => { if (event.data.size) audio.chunks.push(event.data); };
+      recorder.onstop = () => this.transcribe(session, audio);
+      recorder.onerror = () => {
+        if (this.current(session) && session.audio === audio) {
+          session.audio = null;
+          this.releaseAudio(audio);
+          this.els.status.textContent = 'No pude grabar el audio. Podés volver a intentar o escribir.';
+          this.syncControls();
+        }
+      };
+      recorder.start();
+      audio.timer = setTimeout(() => this.releaseAudio(audio), 60000);
+      this.els.status.textContent = 'Grabando… Tocá el micrófono otra vez para terminar.';
+      this.syncControls();
+    } catch {
+      this.releaseAudio(audio);
+      if (!this.current(session)) return;
+      session.audio = null;
+      this.els.status.textContent = 'No pude usar el micrófono. Revisá el permiso o escribí tu mensaje.';
+      this.syncControls();
+    }
+  },
+
+  async transcribe(session, audio) {
+    this.releaseAudio(audio);
+    if (!this.current(session) || session.audio !== audio) return;
+    session.audio = null;
+    session.busy = true;
+    this.syncControls();
+    this.els.status.textContent = 'Pasando el audio a texto…';
+    try {
+      const blob = new Blob(audio.chunks, { type: audio.recorder.mimeType.split(';')[0] });
+      session.controller = new AbortController();
+      const text = blob.size ? await API.secretary.transcribe(blob, session.controller.signal) : '';
+      if (!this.current(session)) return;
+      const draft = this.els.input.value.trim();
+      this.els.input.value = [draft, text].filter(Boolean).join(' ').slice(0, 2000);
+      this.els.status.textContent = text ? 'Revisá el texto y tocá Enviar cuando esté bien.' : 'No se entendió el audio. Podés volver a grabar o escribir.';
+    } catch (error) {
+      if (this.current(session)) this.els.status.textContent = error.message;
+    } finally {
+      if (this.current(session)) {
+        session.busy = false;
+        this.syncControls();
+        this.els.input.focus();
+      }
+    }
+  }
+};

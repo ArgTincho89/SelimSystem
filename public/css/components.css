@@ -1657,6 +1657,16 @@ body.desktop-mode .help-window {
   min-width: 0;
 }
 
+.secretary-window .help-input-bar { align-items: center; }
+.secretary-window textarea { resize: vertical; max-height: 9rem; }
+.secretary-window .help-msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.secretary-status:not(:empty) {
+  padding: var(--space-sm);
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+.secretary-mic[aria-pressed="true"] { color: var(--danger); }
+
 .help-bubble {
   position: fixed;
   right: var(--space-md);

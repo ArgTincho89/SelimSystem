@@ -13,6 +13,11 @@ const App = {
 
   applyExperience() {
     document.body.classList.toggle('desktop-mode', this.isDesktop());
+    const secretary = $('#navbar [data-action="secretary"]');
+    if (secretary) secretary.hidden = this.user?.secretaryEnabled !== true;
+    if (SecretaryChat.session && (this.user?.secretaryEnabled !== true || !SecretaryChat.current(SecretaryChat.session))) {
+      SecretaryChat.close(false);
+    }
   },
 
   setExperience(experience) {
@@ -157,6 +162,10 @@ const App = {
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
           <span>Configuración</span>
         </button>
+        <button class="navbar-item" type="button" data-action="secretary" aria-label="Secretario virtual" aria-haspopup="dialog" hidden>
+          ${SecretaryChat.ROBOT}
+          <span>Secretario virtual</span>
+        </button>
         <button class="navbar-item" type="button" data-action="help" aria-label="Ayuda: abrir el asistente guiado" aria-haspopup="dialog">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17h.01"/></svg>
           <span>Ayuda</span>
@@ -182,7 +191,14 @@ const App = {
 
     $$('.navbar-item', navbar).forEach(item => {
       // "Ayuda" does not navigate: it opens the floating help assistant over the current screen.
-      on(item, 'click', () => (item.dataset.action === 'help' ? HelpAssistant.open() : Router.navigate(item.dataset.route)));
+      on(item, 'click', () => {
+        if (item.dataset.action === 'secretary') return SecretaryChat.open();
+        if (item.dataset.action === 'help') {
+          SecretaryChat.close(false);
+          return HelpAssistant.open();
+        }
+        return Router.navigate(item.dataset.route);
+      });
     });
   }
 };

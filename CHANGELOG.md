@@ -2,6 +2,8 @@
 
 ## [Sin publicar]
 
+- Las cuentas habilitadas pueden abrir Secretario virtual desde el menú. Pueden escribir o grabar un mensaje y revisar la transcripción antes de enviarla.
+
 - Si el inquilino paga una parte de una obligación, ahora ves cuánto falta y podés registrar el resto. Podés anular cada pago por separado. Los pagos anteriores también se tienen en cuenta al calcular el saldo.
 - Al marcar un cheque de alquiler como cobrado o deshacer la marca, los otros cheques siguen como estaban.
 - Podés cobrar las modalidades del mismo alquiler aunque venzan en días distintos del mes. Se respeta el vencimiento elegido y se evita mezclar meses o alquileres por error.

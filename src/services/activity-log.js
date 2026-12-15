@@ -111,7 +111,8 @@ const SECTIONS = { auth: 'tu perfil', categories: 'tus categorías', transaction
 
 const SKIPPED = [/^POST \/auth\/(register|login|logout|forgot-password|reset-password)$/, /^DELETE \/auth\/account$/,
   // Help-assistant transcripts are support history, not user actions on their data.
-  /^(POST|DELETE) \/help-chats(\/[^/]+)?$/];
+  /^(POST|DELETE) \/help-chats(\/[^/]+)?$/,
+  /^POST \/secretary\/(chat|transcriptions)$/];
 
 function assetNameOf(db, userId, assetId) {
   return assetId ? db.findById('assets', assetId, userId)?.name || '' : '';

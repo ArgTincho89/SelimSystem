@@ -48,6 +48,23 @@ const API = {
     deletePhoto() { return API.delete('/auth/photo'); }
   },
 
+  secretary: {
+    chat(messages, signal) {
+      return this.request('/secretary/chat', JSON.stringify({ messages }), signal, { 'Content-Type': 'application/json' });
+    },
+    transcribe(audio, signal) {
+      const form = new FormData();
+      form.append('audio', audio, 'voice');
+      return this.request('/secretary/transcriptions', form, signal);
+    },
+    async request(path, body, signal, headers) {
+      const response = await fetch('/api' + path, { method: 'POST', credentials: 'same-origin', body, signal, headers });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || typeof data.text !== 'string') throw new Error(data.error || 'No pude completar el pedido. Probá de nuevo.');
+      return data.text;
+    }
+  },
+
   categories: {
     list() { return API.get('/categories'); },
     create(data) { return API.post('/categories', data); },

@@ -227,7 +227,10 @@ body.desktop-mode .navbar-item.active::after { transform: translateY(-50%) scale
 body.desktop-mode .navbar-item.has-alert::before { top: 50%; right: 12px; transform: translateY(-50%); }
 body.desktop-mode .nav-badge { position: static; margin-left: auto; }
 body.desktop-mode .navbar-item[data-route="/summary"] { display: none; }
-body.desktop-mode .navbar-item[data-action="help"] { margin-top: auto; }
+body.desktop-mode .navbar-item[data-action="secretary"]:not([hidden]),
+body.desktop-mode .navbar-item[data-action="secretary"][hidden] + .navbar-item[data-action="help"] { margin-top: auto; }
+.navbar-item[data-action="secretary"][hidden] { display: none; }
+.navbar-item[data-action="secretary"] > span { white-space: normal; text-align: center; }
 
 body.desktop-mode .navbar-foot {
   display: flex;

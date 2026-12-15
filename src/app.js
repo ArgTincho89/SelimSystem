@@ -30,6 +30,7 @@ const installmentRoutes = require('./routes/installments');
 const alertRoutes = require('./routes/alerts');
 const activityLogRoutes = require('./routes/activity-logs');
 const helpChatRoutes = require('./routes/help-chats');
+const secretaryRoutes = require('./routes/secretary');
 const activityLogMiddleware = require('./middleware/activity-log');
 
 function createApp(options = {}) {
@@ -87,6 +88,7 @@ function createApp(options = {}) {
   app.use('/api/alerts', alertRoutes);
   app.use('/api/activity-logs', activityLogRoutes);
   app.use('/api/help-chats', helpChatRoutes);
+  app.use('/api/secretary', secretaryRoutes);
 
   app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
   app.get('/version.json', (req, res) => res.json({ version }));
