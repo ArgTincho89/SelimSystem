@@ -30,7 +30,9 @@ describe('Evolutivo 16 release contract', () => {
     const app = read('public/js/app.js');
     expect(app).toMatch(/data-action="help"[^>]*aria-haspopup="dialog"/);
     expect(app).toContain('<span>Ayuda</span>');
-    expect(app).toContain("item.dataset.action === 'help' ? HelpAssistant.open() : Router.navigate(item.dataset.route)");
+    expect(app).toMatch(/if \(item\.dataset\.action === 'help'\) \{[^}]*return HelpAssistant\.open\(\);\s*\}/);
+    expect(app).toContain("if (item.dataset.action === 'secretary') return SecretaryChat.open();");
+    expect(app.indexOf('data-action="secretary" aria-label')).toBeLessThan(app.indexOf('data-action="help" aria-label'));
   });
 
   it('exposes the help-chat API client and mounts the server route', () => {
