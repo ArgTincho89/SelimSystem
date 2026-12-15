@@ -12,7 +12,7 @@ const RentalModal = {
   async open(declarationId, options = {}) {
     const ctx = {
       declarationId, assetId: options.assetId || null, year: options.year || '', readOnly: Boolean(options.readOnly),
-      periodFilter: options.periodFilter || {}, overview: null, asset: null, tabs: null, header: create('div', { className: 'rental-header' })
+      periodFilter: options.periodFilter || {}, recordsFilters: { documents: {}, notes: {} }, overview: null, asset: null, tabs: null, header: create('div', { className: 'rental-header' })
     };
     try {
       ctx.overview = await API.rentals.declarations.overview(declarationId, { year: ctx.year });
@@ -20,18 +20,21 @@ const RentalModal = {
       ctx.asset = await API.assets.get(ctx.assetId);
       ctx.year = ctx.overview.year;
     } catch (error) { showToast(error.message, 'error'); return null; }
-    ctx.reopen = (tab = null) => RentalModal.open(declarationId, { assetId: ctx.assetId, tab: tab || ctx.tabs?.current() || 'resumen', year: ctx.year, readOnly: ctx.readOnly, periodFilter: ctx.periodFilter });
+    let requestId = 0;
     ctx.reload = async ({ tab } = {}) => {
-      ctx.overview = await API.rentals.declarations.overview(declarationId, { year: ctx.year });
+      const request = ++requestId;
+      const overview = await API.rentals.declarations.overview(declarationId, { year: ctx.year });
+      if (request !== requestId) return;
+      ctx.overview = overview;
       this.renderHeader(ctx);
-      ctx.tabs.refresh(tab);
+      await ctx.tabs.refresh(tab);
     };
     ctx.tabs = Tabs.create({
       label: 'Secciones del alquiler', initial: options.tab || 'resumen',
       tabs: this.TABS.map(([id, label]) => ({ id, label, render: () => this.renderTab(id, ctx) }))
     });
     this.renderHeader(ctx);
-    Modal.show(ctx.overview.header.assetName || ctx.asset.name, ctx.tabs.element, { layout: 'panel', header: ctx.header, width: '1100px', widthScale: this.WIDTH_SCALE, fullscreenOnMobile: true, onClose: options.onClose });
+    (options.stacked ? Modal.push : Modal.show).call(Modal, ctx.overview.header.assetName || ctx.asset.name, ctx.tabs.element, { layout: 'panel', header: ctx.header, width: '1100px', widthScale: this.WIDTH_SCALE, fullscreenOnMobile: true, onClose: options.onClose });
     return ctx;
   },
 
@@ -87,7 +90,7 @@ const RentalModal = {
     try {
       const asset = await API.assets.get(ctx.assetId);
       const declaration = historical ? await API.rentals.declarations.get(ctx.declarationId) : null;
-      await RentalDeclarationModal.show(AssetsPage, asset, { onDone: () => ctx.reopen(), ...(declaration ? { declaration } : {}) });
+      await RentalDeclarationModal.show(AssetsPage, asset, { stacked: true, onDone: () => ctx.reload(), ...(declaration ? { declaration } : {}) });
     } catch (error) { showToast(error.message, 'error'); }
   },
 
@@ -354,8 +357,8 @@ const RentalModal = {
     return body;
   },
 
-  async collect(ctx, monthKey) {
-    await RentalPeriods.collectMonth(ctx.assetId, monthKey, () => ctx.reload());
+  async collect(ctx, monthKey, selectedContractId = null) {
+    await RentalPeriods.collectMonth(ctx.assetId, monthKey, () => ctx.reload(), selectedContractId);
   },
 
   // Resumen: general state, one card per active modality, collection progress and alerts (only when they apply).
@@ -482,8 +485,8 @@ const RentalModal = {
 
   runAlert(ctx, alert) {
     const row = { refs: { obligationId: alert.refs.obligationId, occurrenceId: alert.refs.occurrenceId }, date: alert.date };
-    const after = () => ctx.reopen();
-    if (alert.action === 'collect') return this.collect(ctx, alert.refs.monthKey);
+    const after = () => ctx.reload();
+    if (alert.action === 'collect') return this.collect(ctx, alert.refs.monthKey, alert.refs.contractId);
     if (alert.action === 'pay') return AssetHistory.payObligation(row, after);
     if (alert.action === 'resolve') return AssetHistory.resolveObligation(row, after);
     if (alert.action === 'attach-receipt') return AssetHistory.attachReceipt(row, after);
@@ -546,6 +549,7 @@ const RentalModal = {
     const root = create('div', { className: 'rental-records' });
     const targets = [{ value: `declaration:${ctx.declarationId}`, label: 'Todo el alquiler' }, ...ctx.overview.modalities.map(card => ({ value: `contract:${card.contractId}`, label: card.modalityLabel }))];
     await WealthRecords.renderDocuments(root, {
+      filters: ctx.recordsFilters.documents,
       title: 'Documentos del alquiler',
       load: () => API.documents.list('declaration', ctx.declarationId, { includeRelated: '1' }),
       targets,
@@ -561,6 +565,7 @@ const RentalModal = {
   async renderNotes(ctx) {
     const root = create('div', { className: 'rental-records' });
     await WealthRecords.renderNotes(root, {
+      filters: ctx.recordsFilters.notes,
       title: 'Notas del alquiler',
       load: range => API.wealthNotes.list('declaration', ctx.declarationId, { includeRelated: '1', ...range }),
       create: data => API.wealthNotes.create({ targetType: 'declaration', targetId: ctx.declarationId, ...data })

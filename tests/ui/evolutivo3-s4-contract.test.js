@@ -77,7 +77,7 @@ describe('Evolutivo 3 S4b rental declaration modal UI contract', () => {
     expect(format.modalityLabel('rental')).toBe('');
     expect(format.modalityLabel(undefined)).toBe('');
     expect(assets).toContain('modalityLabel(item.modality)');
-    expect(read('js/pages/alerts.js')).toContain('modalityLabel(alert.modality)');
+    expect(assets).toContain('modalityLabel(alert.modality)');
   });
 
   it('computes the IVA total added to the original amount', () => {

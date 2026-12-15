@@ -27,49 +27,63 @@ const AlertsPage = {
     { key: 'tenant', title: 'A cargo de inquilinos', empty: 'No hay obligaciones a cargo del inquilino.' }
   ],
 
-  async render(params = {}) {
+  async render(params = {}, drawResults = null) {
+    const isCurrent = latestPageRequest(this);
     const content = $('#page-content');
     $('#navbar').style.display = '';
     content.style.paddingBottom = '';
-    content.innerHTML = '<div class="loading">Cargando avisos...</div>';
-    if (params.type !== undefined) this.filters.type = params.type;
+    if (!content.querySelector('[data-filter-page="alerts"]')) content.innerHTML = '<div class="loading">Cargando avisos...</div>';
+    const { type = this.filters.type, assetId = this.filters.assetId, responsibility = this.filters.responsibility } = params;
+    this.filters = { type, assetId, responsibility };
     try {
-      const [alerts, assets] = await Promise.all([API.getAlerts(this.filters), API.assets.list()]);
+      const [alerts, assets] = await Promise.all([API.getAlerts(this.filters), drawResults ? null : API.assets.list()]);
+      if (!isCurrent()) return;
       this.alerts = alerts;
-      this.assets = assets;
-      this.renderContent(content);
-      App.setAlertBadge?.(alerts.length);
+      if (assets) this.assets = assets;
+      const restoreScroll = captureScroll(content);
+      if (drawResults) drawResults();
+      else this.renderContent(content);
+      restoreScroll();
+      if (!Object.values(this.filters).some(Boolean)) App.setAlertBadge?.(alerts.length);
     } catch (error) {
-      content.replaceChildren(Feedback.error(`No se pudieron cargar los avisos: ${error.message}`, { onRetry: () => this.render() }));
+      if (!isCurrent()) return;
+      if (drawResults) showToast(error.message, 'error');
+      else content.replaceChildren(Feedback.error(`No se pudieron cargar los avisos: ${error.message}`, { onRetry: () => this.render() }));
     }
   },
 
   async reload() {
     await this.render();
+    if (Object.values(this.filters).some(Boolean)) App.refreshAlertIndicator?.();
   },
 
   renderContent(content) {
     content.replaceChildren();
+    const count = create('span', { className: 'text-muted' });
     content.appendChild(create('div', { className: 'page-header' }, [
       create('h2', { className: 'page-title', textContent: 'Avisos' }),
-      create('span', { className: 'text-muted', textContent: `${this.alerts.length} pendientes` })
+      count
     ]));
 
-    const form = create('form', { className: 'card filter-form', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px', marginBottom: '16px', alignItems: 'end' } });
+    const form = create('form', { className: 'card filter-form', dataset: { filterPage: 'alerts' }, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px', marginBottom: '16px', alignItems: 'end' } });
     const type = this.select([['', 'Todos los tipos'], ...Object.entries(this.TYPE_LABELS)], this.filters.type);
     type.setAttribute('aria-label', 'Tipo de aviso');
     const asset = this.select([['', 'Todos los bienes'], ...this.assets.map(item => [item.id, item.name])], this.filters.assetId);
     asset.setAttribute('aria-label', 'Bien');
     const responsibility = this.select([['', 'Todos los responsables'], ['owner', 'Titular'], ['tenant', 'Inquilino']], this.filters.responsibility);
     responsibility.setAttribute('aria-label', 'Responsable');
-    form.append(labeledField('Tipo de aviso', type), labeledField('Responsable', responsibility), labeledField('Bien', asset), create('button', { className: 'btn btn-secondary', type: 'submit', textContent: 'Filtrar' }), create('button', { className: 'btn btn-ghost', type: 'button', textContent: 'Limpiar', onClick: () => { this.filters = { type: '', assetId: '', responsibility: '' }; this.render(); } }));
-    on(form, 'submit', event => {
-      event.preventDefault();
-      this.filters = { type: type.value, assetId: asset.value, responsibility: responsibility.value };
-      this.render();
+    form.append(labeledField('Tipo de aviso', type), labeledField('Responsable', responsibility), labeledField('Bien', asset));
+    const results = create('div');
+    bindSelectFilters(form, { type, assetId: asset, responsibility }, next => {
+      this.render(next, () => this.renderResults(results, count));
     });
-    content.appendChild(form);
+    content.append(form, results);
+    this.renderResults(results, count);
+  },
 
+  renderResults(content, count) {
+    count.textContent = `${this.alerts.length} pendientes`;
+    content.replaceChildren();
     if (!this.alerts.length) {
       content.appendChild(create('div', { className: 'empty-state', innerHTML: '<div class="empty-state-icon">✅</div><p class="empty-state-text">No hay avisos pendientes</p>' }));
       return;
@@ -102,7 +116,7 @@ const AlertsPage = {
     const overdue = alert.status === 'overdue';
     const card = create('article', { className: 'card alert-item', dataset: { alertId: alert.id, tone: overdue ? 'overdue' : 'upcoming' } }, [
       create('div', { className: 'alert-item-head' }, [
-        create('strong', { className: 'alert-item-title', textContent: alert.type === 'rent_due' && modalityLabel(alert.modality) ? `${alert.title} · ${modalityLabel(alert.modality)}` : alert.title }),
+        create('strong', { className: 'alert-item-title', textContent: alert.title }),
         create('span', { className: `alert-item-date ${overdue ? 'text-danger' : 'text-muted'}`, textContent: overdue ? `Vencido · ${formatDate(alert.date)}` : formatDate(alert.date) })
       ]),
       create('div', { className: 'alert-item-message', textContent: alert.message || alert.title })
@@ -160,15 +174,13 @@ const AlertsPage = {
   async payObligation(alert) {
     const { obligation, occurrence } = await this.occurrenceOf(alert);
     await ObligationsPage.loadLookups();
-    ObligationsPage.onChange = () => this.reload();
-    await ObligationsPage.pay(obligation, occurrence);
+    await ObligationsPage.pay(obligation, occurrence, () => this.reload());
   },
 
   async resolveObligation(alert) {
     const { obligation, occurrence } = await this.occurrenceOf(alert);
     await ObligationsPage.loadLookups();
-    ObligationsPage.onChange = () => this.reload();
-    await ObligationsPage.showResolveModal(obligation, occurrence);
+    await ObligationsPage.showResolveModal(obligation, occurrence, () => this.reload());
   },
 
   // Only document_pending alerts reach a payment (Avisos does not list payments otherwise).
@@ -223,9 +235,8 @@ const AlertsPage = {
     Router.navigate(`/home?month=${encodeURIComponent(String(alert.date).slice(0, 7))}`);
   },
 
-  // One alert per declaration month: the dialog collects every modality of that month.
   async collectRent(alert) {
-    await AssetsPage.showRentMonthModal(alert.assetId, alert.monthKey, () => this.reload());
+    await AssetsPage.showRentMonthModal(alert.assetId, alert.monthKey, () => this.reload(), alert.contractId);
   },
 
   async postInstallment(alert) {

@@ -41,7 +41,7 @@ describe('Evolutivo S6 UI contract', () => {
   it('keeps the per-source alert widgets', () => {
     expect(read('js/pages/obligations.js')).toContain('API.obligations.alerts()');
     expect(read('js/pages/assets.js')).toContain('API.rentals.alerts()');
-    expect(read('js/pages/obligations.js')).toContain('async refresh()');
+    expect(read('js/pages/obligations.js')).toContain('refresh() { return this.render(); }');
     expect(read('js/pages/obligations.js')).toContain('dataset: { obligationId: item.id }');
   });
 

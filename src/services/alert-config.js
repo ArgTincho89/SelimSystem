@@ -13,7 +13,7 @@ const CATALOG = [
   { key: 'partial_payment', label: 'Pagos parciales', description: 'Sigue la anticipación de los próximos vencimientos de obligaciones; vencido, se muestra siempre.', kind: 'info', defaultDays: null, scopes: [] },
   { key: 'tenant_obligation_pending', label: 'Comprobantes pendientes de inquilinos', description: 'Obligaciones a cargo del inquilino que esperan su comprobante de pago.', kind: 'lead', defaultDays: 7, scopes: ['asset', 'obligation'] },
   { key: 'document_pending', label: 'Documentos pendientes', description: 'Pagos de obligaciones sin comprobante adjunto: se revisan los pagos de los últimos días indicados.', kind: 'lookback', defaultDays: 60, scopes: ['asset', 'obligation'] },
-  { key: 'rent_due', label: 'Alquileres pendientes de cobro', description: 'Alquileres del mes que todavía no se cobraron.', kind: 'lead', defaultDays: 5, scopes: ['asset'] },
+  { key: 'rent_due', label: 'Alquileres pendientes de cobro', description: 'Modalidades de alquiler del mes que todavía tienen un importe pendiente.', kind: 'lead', defaultDays: 5, scopes: ['asset'] },
   { key: 'contract_expiry', label: 'Contratos por vencer', description: 'Contratos de alquiler activos que llegan a su fecha de fin.', kind: 'lead', defaultDays: 30, scopes: ['asset'] },
   { key: 'rent_adjustment_due', label: 'Ajustes de alquiler', description: 'Ajustes de alquiler programados que entran en vigencia.', kind: 'lead', defaultDays: 30, scopes: ['asset'] },
   { key: 'cheque_due', label: 'Cheques de alquiler por cobrar', description: 'Cheques recibidos por alquileres que todavía no se marcaron como cobrados.', kind: 'lead', defaultDays: 7, scopes: ['asset'] },

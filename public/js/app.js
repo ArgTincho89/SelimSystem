@@ -84,7 +84,7 @@ const App = {
     });
     Router.register('/assets', async (params) => {
       if (!this.user) return Router.navigate('/login');
-      await AssetsPage.render();
+      await AssetsPage.render({});
       if (params.asset) await AssetsPage.showDetails(params.asset);
     });
     Router.register('/entities', () => {

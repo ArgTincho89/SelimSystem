@@ -84,29 +84,13 @@ router.get('/alerts', (req, res) => {
   const today = ledger.localDateForUser(db, userId);
   const settings = ledger.getSettings(db, userId, false);
   const lead = settings?.alertLeadDays || 5;
-  const rentThrough = new Date(`${today}T00:00:00.000Z`);
-  rentThrough.setUTCDate(rentThrough.getUTCDate() + lead);
-  const expiryThrough = new Date(`${today}T00:00:00.000Z`);
-  expiryThrough.setUTCDate(expiryThrough.getUTCDate() + 30);
-  const rentEnd = rentThrough.toISOString().slice(0, 10);
-  const end = expiryThrough.toISOString().slice(0, 10);
-  const alerts = [];
-  const active = db.findAll('rentalContracts', userId).filter(contract => contract.status === 'active');
-  const responses = active.map(contract => contractResponse(db, userId, contract, end));
-  // One reminder per declaration month (all modalities with the same due date).
-  rentals.monthViews(responses.flatMap(item => item.occurrences), today)
-    .filter(month => ['pending', 'partially_collected'].includes(month.status) && month.date >= today && month.date <= rentEnd)
-    .forEach(month => {
-      const first = month.parts.find(part => part.remainingMinor > 0) || month.parts[0];
-      const response = responses.find(item => item.id === first.contractId);
-      alerts.push({ id: `rent:${month.key}`, type: 'rent_due', date: month.date, contractId: first.contractId, occurrenceId: first.occurrenceId, monthKey: month.key, assetId: response.assetId, assetName: response.asset?.name, amount: first.remainingAmount, currencyCode: first.currencyCode, parts: month.parts.map(part => ({ occurrenceId: part.occurrenceId, modality: part.modality, remainingAmount: part.remainingAmount, currencyCode: part.currencyCode })) });
-    });
-  responses.forEach(response => {
-    if (response.endDate && response.endDate >= today && response.endDate <= end) {
-      alerts.push({ id: `expiry:${response.id}`, type: 'contract_expiry', date: response.endDate, contractId: response.id, assetId: response.assetId, assetName: response.asset?.name });
-    }
-  });
-  res.json(alerts.sort((a, b) => a.date.localeCompare(b.date)));
+  const reminders = rentals.rentAlerts(db, userId, { today, leadDays: lead })
+    .filter(item => item.type === 'contract_expiry' || (item.type === 'rent_due' && item.date >= today))
+    .map(item => ({
+      ...item, occurrenceId: item.rentOccurrenceId,
+      assetName: db.findById('assets', item.assetId, userId)?.name
+    }));
+  res.json(reminders.sort((a, b) => a.date.localeCompare(b.date)));
 });
 
 router.post('/', (req, res) => {

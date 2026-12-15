@@ -14,7 +14,7 @@ describe('Evolutivo 9: Bienes filter bar and asset cards', () => {
     ["'Buscar nombre o detalle'", "this.filterInput('Ubicación'", "this.filterSelect('Uso'"].forEach(text => expect(source).not.toContain(text));
     expect(source).toContain("[['', 'Todos'], ['rented', 'Alquilado'], ['not_rented', 'No alquilado']]");
     expect(source).toContain("propertyKindField.style.display = visible ? '' : 'none'");
-    expect(source).toContain("propertyKind: type.value === 'immovable' ? propertyKind.value : ''");
+    expect(source).toContain("if (!visible) propertyKind.value = ''");
   });
 
   it('offers the existing property kinds, including the ones added by the user', () => {

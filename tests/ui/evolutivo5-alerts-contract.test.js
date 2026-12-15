@@ -54,12 +54,14 @@ describe('Evolutivo 5 alerts by responsibility UI contract', () => {
   });
 
   it('adds the "Responsable" filter and sends it to the alerts API', () => {
-    const { root } = setup([alert('a', 'obligation_overdue', 'owner')]);
+    const { root, AlertsPage } = setup([alert('a', 'obligation_overdue', 'owner')]);
     const select = root.find(element => element.attributes && element.attributes['aria-label'] === 'Responsable');
     expect(select.textContent).toContain('Titular');
     expect(select.textContent).toContain('Inquilino');
-    const source = read('js/pages/alerts.js');
-    expect(source).toContain('responsibility: responsibility.value');
+    const render = jest.spyOn(AlertsPage, 'render').mockResolvedValue();
+    select.value = 'tenant';
+    select.dispatch('change');
+    expect(render).toHaveBeenCalledWith(expect.objectContaining({ responsibility: 'tenant' }), expect.any(Function));
     expect(read('js/api.js')).toContain('getAlerts(filters = {})');
   });
 

@@ -32,7 +32,9 @@ const ProfilePage = {
 
     try {
       const user = await API.auth.me();
+      const restoreScroll = captureScroll(content);
       this.renderContent(content, user);
+      restoreScroll();
     } catch (err) {
       content.innerHTML = `<div class="empty-state"><p>Error: ${err.message}</p></div>`;
     }

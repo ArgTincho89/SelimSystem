@@ -83,7 +83,7 @@ describe('Evolutivo 5 periods tab contract', () => {
     it('moved the collection dialogs out of assets.js, which keeps thin delegates', () => {
       const assets = read('js/pages/assets.js');
       ['async collectMonth(', 'async collectContract(', 'async showCollectionView(', 'undoCollections('].forEach(name => expect(source).toContain(name));
-      expect(assets).toContain('return RentalPeriods.collectMonth(assetId, monthKey, onDone);');
+      expect(assets).toContain('return RentalPeriods.collectMonth(assetId, monthKey, onDone, selectedContractId);');
       expect(assets).toContain('return RentalPeriods.collectContract(asset, contract, selectedOccurrenceId, onDone);');
       expect(assets).not.toContain('API.rentals.collectMonth(');
       ['renderSchedule', 'renderRentMonths', 'renderRentals', 'Cobros y saldos no aplicados', 'Otros movimientos atribuidos al contrato'].forEach(removed => expect(assets).not.toContain(removed));

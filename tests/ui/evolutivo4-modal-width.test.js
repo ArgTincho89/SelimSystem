@@ -13,7 +13,7 @@ function buildModal() {
   };
   const root = makeEl('div');
   const HTMLElementStub = function () {};
-  const factory = new Function('create', '$', '$$', 'on', 'clearElement', 'document', 'HTMLElement',
+  const factory = new Function('create', '$', '$$', 'on', 'clearElement', 'document', 'HTMLElement', 'captureScroll',
     `${modalSource}\nreturn Modal;`);
   const Modal = factory(
     (tag, props, children) => makeEl(tag, props, children || []),
@@ -22,7 +22,8 @@ function buildModal() {
     () => {},
     () => {},
     { activeElement: null },
-    HTMLElementStub
+    HTMLElementStub,
+    () => () => {}
   );
   return { Modal, elements };
 }

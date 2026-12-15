@@ -21,7 +21,8 @@ function fakeDom() {
     $: selector => (selector === '#modal-root' ? root : null),
     $$: () => [],
     on: () => {},
-    clearElement: element => { element.children.forEach(child => { child.parent = null; }); element.children = []; }
+    clearElement: element => { element.children.forEach(child => { child.parent = null; }); element.children = []; },
+    captureScroll: () => () => {}
   };
   vm.createContext(context);
   vm.runInContext(`${read('js/components/modal.js')}\nthis.Modal = Modal;`, context);
@@ -107,7 +108,7 @@ describe('Rental batch UI', () => {
       const obligations = read('js/pages/obligations.js');
       expect(obligations).toContain('async showStackedCreate(context)');
       expect(obligations).toContain('data.pendingDeclarationToken = stacked.pendingDeclarationToken');
-      expect(obligations).toContain('(stacked ? Modal.push : Modal.show)');
+      expect(obligations).toContain('(stacked || options.onDone ? Modal.push : Modal.show)');
     });
 
     it('bumps the service worker cache', () => {

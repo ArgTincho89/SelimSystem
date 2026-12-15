@@ -209,8 +209,8 @@ describe('Unified alerts API', () => {
     const list = (await alerts(`?assetId=${otherAssetId}`)).filter(item => item.contractId === contract.body.id);
     expect(types(list)).toEqual(expect.arrayContaining(['rent_due', 'contract_expiry']));
     const rent = list.find(item => item.type === 'rent_due');
-    expect(rent.message).toContain('Falta cobrar el alquiler de');
-    expect(rent.message).toContain('Importe esperado: €900');
+    expect(rent.title).toContain('Alquiler de');
+    expect(rent.message).toContain('Importe pendiente: €900');
     expect(rent.tenantEntityId).toBe(tenantId);
     const byTenant = await alerts(`?holderId=${tenantId}`);
     expect(byTenant.some(item => item.contractId === contract.body.id)).toBe(true);

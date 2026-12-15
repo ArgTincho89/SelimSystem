@@ -10,17 +10,22 @@ const SettingsPage = {
     const content = $('#page-content');
     $('#navbar').style.display = '';
     content.style.paddingBottom = '';
-    content.innerHTML = '<div class="loading">Cargando configuración…</div>';
+    if (!content.querySelector('.settings-nav')) content.innerHTML = '<div class="loading">Cargando configuración…</div>';
+    const isCurrent = latestPageRequest(this);
     try {
       const [setup, accounts, owners] = await Promise.all([API.accounts.setup(), API.accounts.list(), API.owners.list()]);
+      if (!isCurrent()) return;
       this.settings = setup.settings;
       this.accounts = accounts;
       this.owners = owners;
       localStorage.setItem('pate_app_currency', this.settings.appCurrency || 'ARS');
       localStorage.setItem('pate_locale', this.settings.locale || 'es-AR');
-      this.renderContent(content);
+      const restoreScroll = captureScroll(content);
+      await this.renderContent(content);
+      if (isCurrent()) restoreScroll();
       if (typeof App !== 'undefined' && App.refreshAlertIndicator) App.refreshAlertIndicator();
     } catch (error) {
+      if (!isCurrent()) return;
       const message = create('div', { className: 'empty-state', role: 'alert' });
       message.appendChild(create('p', { textContent: `No se pudo cargar la configuración: ${error.message}` }));
       content.replaceChildren(message);
@@ -58,10 +63,10 @@ const SettingsPage = {
     const panel = create('section', { className: 'settings-panel', 'aria-label': `Configuración ${this.section}` });
     content.appendChild(panel);
     const partyRoles = { owners: 'owner', tenants: 'tenant', providers: 'provider' };
-    if (this.section === 'accounts') this.renderAccounts(panel);
-    else if (this.section === 'categories') CategoriesPage.renderPanel(panel);
-    else if (partyRoles[this.section]) EntitiesPage.renderPanel(panel, partyRoles[this.section]);
-    else this.renderAlerts(panel);
+    if (this.section === 'accounts') return this.renderAccounts(panel);
+    if (this.section === 'categories') return CategoriesPage.renderPanel(panel);
+    if (partyRoles[this.section]) return EntitiesPage.renderPanel(panel, partyRoles[this.section]);
+    return this.renderAlerts(panel);
   },
 
   renderAccounts(panel) {
@@ -82,7 +87,7 @@ const SettingsPage = {
     on(transferButton, 'click', () => this.showTransferForm());
     transferHeading.appendChild(transferButton);
     panel.appendChild(transferHeading);
-    this.renderTransfers(panel);
+    return this.renderTransfers(panel);
   },
 
   renderAccount(account) {

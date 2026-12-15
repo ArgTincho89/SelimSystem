@@ -145,22 +145,25 @@ const HomePage = {
       this.accountCurrency = new Map((accounts || []).map(account => [account.id, account.currency]));
       const renderOptions = { desktop, accounts, owners, overview, installments };
       if (canMorph && typeof Motion !== 'undefined') {
-        const scrollTop = content.scrollTop;
-        const windowY = window.scrollY;
+        const restoreScroll = captureScroll(content);
+        const transactionScroll = $('.desktop-home-transaction-scroll', content)?.scrollTop || 0;
         const previous = document.createElement('div');
         previous.append(...content.childNodes);
         this.renderContent(content, summary, transactions, categories, renderOptions);
         Motion.morph(previous, content);
         [...content.children].forEach(node => Motion.revealed.add(node));
         content.querySelectorAll('.transaction-item, .day-header').forEach(node => Motion.revealed.add(node));
-        content.scrollTop = scrollTop;
-        if (window.scrollY !== windowY) window.scrollTo(0, windowY);
+        const transactionList = $('.desktop-home-transaction-scroll', content);
+        if (transactionList) transactionList.scrollTop = transactionScroll;
+        restoreScroll();
         content.classList.remove('is-refreshing');
         content.classList.add('visible');
         return;
       }
       content.classList.remove('is-refreshing');
+      const restoreScroll = canMorph ? captureScroll(content) : null;
       this.renderContent(content, summary, transactions, categories, renderOptions);
+      restoreScroll?.();
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           content.classList.add('visible');
@@ -272,89 +275,22 @@ const HomePage = {
 
       const filterBtn = create('button', {
         className: 'btn btn-sm btn-ghost btn-filter',
-        textContent: this.hasActiveFilters() ? 'Filtrando' : 'Filtrar'
+        textContent: 'Filtro',
+        'aria-pressed': String(this.hasActiveFilters())
       });
-      if (this.hasActiveFilters()) filterBtn.style.color = 'var(--accent)';
-      on(filterBtn, 'click', () => this.showFilterModal(categories, transactions));
+      filterBtn.classList.toggle('active', this.hasActiveFilters());
       txActions.appendChild(filterBtn);
       txHeader.appendChild(txActions);
       txSection.appendChild(txHeader);
 
-      const filtered = this.applyFilters(transactions);
-
-      if (filtered.length === 0) {
-        txSection.appendChild(create('div', {
-          className: 'empty-state',
-          innerHTML: '<p class="empty-state-text">No hay transacciones con estos filtros</p>'
-        }));
-      } else {
-        const grouped = groupTransactionsByDate(filtered);
-        grouped.forEach(group => {
-          const dayHeader = create('div', { className: 'day-header', textContent: formatFechaLarga(group.fecha) });
-          txSection.appendChild(dayHeader);
-
-          group.items.forEach(tx => {
-            const cat = catMap[tx.categoryId];
-            const publicLabel = `${tx.titulo}, ${tx.isTransfer ? `${formatearMoneda(tx.monto, tx.fromCurrency)} a ${formatearMoneda(tx.receivedAmount, tx.toCurrency)}` : formatearMoneda(tx.monto, tx.currencyCode || 'EUR')}`;
-            const privateLabel = `${tx.titulo}, importe oculto`;
-            const item = create('div', {
-              className: 'transaction-item', role: 'button', tabindex: '0',
-              'aria-label': this.isHidden('home') ? privateLabel : publicLabel
-            });
-            item.dataset.publicAriaLabel = publicLabel;
-            item.dataset.privateAriaLabel = privateLabel;
-
-            const colors = { expense: 'var(--expense-color)', income: 'var(--income-color)', refund: 'var(--refund-color)', transfer: 'var(--accent)' };
-            const icons = {
-              expense: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
-              income: '<path d="M12 19V5M5 12l7-7 7 7"/>',
-              refund: '<path d="M9 14l-4-4 4-4M5 10h9a5 5 0 010 10h-2"/>',
-              transfer: '<path d="M4 7h15m0 0-4-4m4 4-4 4M20 17H5m0 0 4-4m-4 4 4 4"/>'
-            };
-
-            const iconBg = colors[tx.tipo] || 'var(--text-muted)';
-            const icon = create('div', {
-              className: 'transaction-icon',
-              style: { background: `color-mix(in srgb, ${iconBg} 14%, transparent)`, color: iconBg },
-              innerHTML: `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[tx.tipo] || icons.transfer}</svg>`
-            });
-
-            const info = create('div', { className: 'transaction-info' });
-            info.appendChild(create('div', { className: 'transaction-title', textContent: tx.titulo }));
-
-             const catName = tx.isTransfer ? `${tx.status === 'posted' ? 'Contabilizada' : 'Programada'} · ${tx.accountName}` : tx.tipo === 'income' ? `Ingreso${tx.clasificacion ? ` (${tx.clasificacion})` : ''}` : (tx.tipo === 'refund' ? 'Reembolso' : (cat ? cat.nombre : 'Sin categoría'));
-            info.appendChild(create('div', { className: 'transaction-category', textContent: `${catName}${this.chequeLabel(tx) ? ` · ${this.chequeLabel(tx)}` : ''}` }));
-            const pendingBadge = this.pendingBadge(tx);
-            if (pendingBadge) info.appendChild(pendingBadge);
-
-            const sign = tx.tipo === 'expense' ? '-' : '+';
-            const amountClass = tx.tipo;
-            const displayedAmount = tx.isTransfer
-              ? `${formatearMoneda(tx.monto, tx.fromCurrency)} → ${formatearMoneda(tx.receivedAmount, tx.toCurrency)}`
-              : `${sign}${formatearMoneda(tx.monto, tx.currencyCode || 'EUR')}`;
-            const amount = create('div', {
-              className: `transaction-amount ${amountClass}`,
-              textContent: displayedAmount
-            });
-            this.markSensitive(amount);
-
-            item.appendChild(icon);
-            item.appendChild(info);
-            item.appendChild(amount);
-
-            item.style.cursor = 'pointer';
-            on(item, 'click', () => this.showTransactionOptions(tx, catMap));
-            on(item, 'keydown', event => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                this.showTransactionOptions(tx, catMap);
-              }
-            });
-
-            txSection.appendChild(item);
-          });
-        });
-      }
+      const transactionList = create('div');
+      txSection.appendChild(transactionList);
+      const drawTransactions = () => {
+        transactionList.replaceChildren();
+        this.renderMobileTransactions(transactionList, transactions, catMap);
+      };
+      on(filterBtn, 'click', () => this.showFilterModal(categories, transactions, filterBtn, drawTransactions));
+      drawTransactions();
 
       transactionPane.appendChild(txSection);
     } else {
@@ -440,7 +376,6 @@ const HomePage = {
       textContent: 'Filtro',
       'aria-pressed': String(this.hasActiveFilters())
     });
-    on(filterButton, 'click', () => this.showFilterModal(categories, transactions));
     controlActions.appendChild(filterButton);
 
     const monthSelector = createMonthSelector(this.currentMonth, (newMonth) => {
@@ -465,7 +400,12 @@ const HomePage = {
     const desktopInstallments = this.renderInstallmentSection(options.installments, categories);
     if (desktopInstallments) transactionsPanel.appendChild(desktopInstallments);
     const transactionList = create('div', { className: 'desktop-home-transaction-scroll' });
-    this.renderDesktopTransactions(transactionList, transactions, categories);
+    const drawTransactions = () => {
+      transactionList.replaceChildren();
+      this.renderDesktopTransactions(transactionList, transactions, categories);
+    };
+    drawTransactions();
+    on(filterButton, 'click', () => this.showFilterModal(categories, transactions, filterButton, drawTransactions));
     transactionsPanel.appendChild(transactionList);
 
     const analyticsPanel = create('section', { className: 'desktop-home-analytics', 'aria-label': 'Analítica' });
@@ -684,6 +624,84 @@ const HomePage = {
       }
     } else {
       favoriteCard.appendChild(create('p', { className: 'desktop-favorite-unavailable', textContent: 'Este análisis no tiene datos en el período actual.' }));
+    }
+  },
+
+  renderMobileTransactions(container, transactions, catMap) {
+    const filtered = this.applyFilters(transactions);
+
+    if (filtered.length === 0) {
+      container.appendChild(create('div', {
+        className: 'empty-state',
+        innerHTML: '<p class="empty-state-text">No hay transacciones con estos filtros</p>'
+      }));
+    } else {
+      const grouped = groupTransactionsByDate(filtered);
+      grouped.forEach(group => {
+        const dayHeader = create('div', { className: 'day-header', textContent: formatFechaLarga(group.fecha) });
+        container.appendChild(dayHeader);
+
+        group.items.forEach(tx => {
+          const cat = catMap[tx.categoryId];
+          const publicLabel = `${tx.titulo}, ${tx.isTransfer ? `${formatearMoneda(tx.monto, tx.fromCurrency)} a ${formatearMoneda(tx.receivedAmount, tx.toCurrency)}` : formatearMoneda(tx.monto, tx.currencyCode || 'EUR')}`;
+          const privateLabel = `${tx.titulo}, importe oculto`;
+          const item = create('div', {
+            className: 'transaction-item', role: 'button', tabindex: '0',
+            'aria-label': this.isHidden('home') ? privateLabel : publicLabel
+          });
+          item.dataset.publicAriaLabel = publicLabel;
+          item.dataset.privateAriaLabel = privateLabel;
+
+          const colors = { expense: 'var(--expense-color)', income: 'var(--income-color)', refund: 'var(--refund-color)', transfer: 'var(--accent)' };
+          const icons = {
+            expense: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+            income: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+            refund: '<path d="M9 14l-4-4 4-4M5 10h9a5 5 0 010 10h-2"/>',
+            transfer: '<path d="M4 7h15m0 0-4-4m4 4-4 4M20 17H5m0 0 4-4m-4 4 4 4"/>'
+          };
+
+          const iconBg = colors[tx.tipo] || 'var(--text-muted)';
+          const icon = create('div', {
+            className: 'transaction-icon',
+            style: { background: `color-mix(in srgb, ${iconBg} 14%, transparent)`, color: iconBg },
+            innerHTML: `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[tx.tipo] || icons.transfer}</svg>`
+          });
+
+          const info = create('div', { className: 'transaction-info' });
+          info.appendChild(create('div', { className: 'transaction-title', textContent: tx.titulo }));
+
+          const catName = tx.isTransfer ? `${tx.status === 'posted' ? 'Contabilizada' : 'Programada'} · ${tx.accountName}` : tx.tipo === 'income' ? `Ingreso${tx.clasificacion ? ` (${tx.clasificacion})` : ''}` : (tx.tipo === 'refund' ? 'Reembolso' : (cat ? cat.nombre : 'Sin categoría'));
+          info.appendChild(create('div', { className: 'transaction-category', textContent: `${catName}${this.chequeLabel(tx) ? ` · ${this.chequeLabel(tx)}` : ''}` }));
+          const pendingBadge = this.pendingBadge(tx);
+          if (pendingBadge) info.appendChild(pendingBadge);
+
+          const sign = tx.tipo === 'expense' ? '-' : '+';
+          const amountClass = tx.tipo;
+          const displayedAmount = tx.isTransfer
+            ? `${formatearMoneda(tx.monto, tx.fromCurrency)} → ${formatearMoneda(tx.receivedAmount, tx.toCurrency)}`
+            : `${sign}${formatearMoneda(tx.monto, tx.currencyCode || 'EUR')}`;
+          const amount = create('div', {
+            className: `transaction-amount ${amountClass}`,
+            textContent: displayedAmount
+          });
+          this.markSensitive(amount);
+
+          item.appendChild(icon);
+          item.appendChild(info);
+          item.appendChild(amount);
+
+          item.style.cursor = 'pointer';
+          on(item, 'click', () => this.showTransactionOptions(tx, catMap));
+          on(item, 'keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              this.showTransactionOptions(tx, catMap);
+            }
+          });
+
+          container.appendChild(item);
+        });
+      });
     }
   },
 
@@ -1340,7 +1358,7 @@ const HomePage = {
     });
   },
 
-  showFilterModal(categories, transactions) {
+  showFilterModal(categories, transactions, button, drawTransactions) {
     const form = create('div');
 
     const tipoGroup = create('div', { className: 'form-group' });
@@ -1416,7 +1434,8 @@ const HomePage = {
     const montoRow = create('div', { style: { display: 'flex', gap: '8px' } });
     const minGroup = create('div', { className: 'form-group', style: { flex: 1 } });
     minGroup.appendChild(create('label', { textContent: 'Monto mínimo' }));
-    const filterCurrency = localStorage.getItem('pate_app_currency') || 'ARS';
+    const defaultCurrency = knownAccounts[0]?.currency || localStorage.getItem('pate_app_currency') || 'ARS';
+    const filterCurrency = knownAccountMap.get(accountSelect.value)?.currency || defaultCurrency;
     const minInput = MoneyInput.create({ currency: filterCurrency, value: this.filters.montoMin === '' || this.filters.montoMin == null ? null : parseFloat(this.filters.montoMin), ariaLabel: 'Monto mínimo' });
     minGroup.appendChild(minInput);
     montoRow.appendChild(minGroup);
@@ -1446,43 +1465,51 @@ const HomePage = {
     });
     fhGroup.appendChild(fhInput);
     fechaRow.appendChild(fhGroup);
-    form.appendChild(fechaRow);
 
-    const footer = create('div', { style: { display: 'flex', gap: '8px' } });
-    footer.appendChild(create('button', {
-      className: 'btn btn-ghost',
-      textContent: 'Limpiar',
+    const fields = { tipo: tipoSelect, accountId: accountSelect, categoryId: catSelect, clasificacion: clasifSelect, texto: textInput, fechaDesde: fdInput, fechaHasta: fhInput };
+    const amountFields = { montoMin: minInput, montoMax: maxInput };
+    const currencyHint = create('small', { className: 'text-muted', textContent: 'Elegí una cuenta para filtrar importes de una sola moneda.' });
+    form.append(currencyHint, fechaRow);
+    const multipleCurrencies = new Set(knownAccounts.map(account => account.currency)).size > 1;
+    const syncCurrency = () => {
+      const needsAccount = multipleCurrencies && !accountSelect.value;
+      const currency = knownAccountMap.get(accountSelect.value)?.currency || defaultCurrency;
+      currencyHint.hidden = !needsAccount;
+      Object.values(amountFields).forEach(input => {
+        if (needsAccount) MoneyInput.setValue(input, null);
+        MoneyInput.setCurrency(input, currency);
+        input.disabled = needsAccount;
+      });
+    };
+    let timer;
+    const apply = () => {
+      clearTimeout(timer);
+      timer = null;
+      const next = Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value.trim()]));
+      Object.entries(amountFields).forEach(([key, input]) => {
+        next[key] = MoneyInput.validate(input) ? String(MoneyInput.value(input) ?? '') : this.filters[key];
+      });
+      if (Object.keys(next).every(key => next[key] === this.filters[key])) return;
+      this.filters = next;
+      const active = this.hasActiveFilters();
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+      drawTransactions();
+    };
+    const debounce = () => { clearTimeout(timer); timer = setTimeout(apply, 300); };
+    on(accountSelect, 'change', syncCurrency);
+    Object.values(fields).filter(input => input !== textInput).forEach(input => on(input, 'change', apply));
+    [textInput, minInput, maxInput].forEach(input => on(input, 'input', debounce));
+    syncCurrency();
+    const footer = create('div', {}, [create('button', {
+      className: 'btn btn-ghost', type: 'button', textContent: 'Limpiar',
       onClick: () => {
-        this.filters = { tipo: '', accountId: '', categoryId: '', clasificacion: '', texto: '', montoMin: '', montoMax: '', fechaDesde: '', fechaHasta: '' };
-        Modal.hide();
-        this.render({ month: this.currentMonth });
+        Object.values(fields).forEach(input => { input.value = ''; });
+        Object.values(amountFields).forEach(input => MoneyInput.setValue(input, null));
+        syncCurrency();
+        apply();
       }
-    }));
-    footer.appendChild(create('button', {
-      className: 'btn btn-primary',
-      textContent: 'Aplicar',
-      onClick: () => {
-        if (!MoneyInput.validateAll([minInput, maxInput])) return;
-        const minAmount = MoneyInput.value(minInput);
-        const maxAmount = MoneyInput.value(maxInput);
-        if ((minAmount !== null || maxAmount !== null) && !accountSelect.value && new Set(knownAccounts.map(account => account.currency)).size > 1) {
-          showToast('Elegí una cuenta para filtrar importes de una sola moneda', 'error');
-          return;
-        }
-        this.filters.tipo = tipoSelect.value;
-        this.filters.accountId = accountSelect.value;
-        this.filters.categoryId = catSelect.value;
-        this.filters.clasificacion = clasifSelect.value;
-        this.filters.texto = textInput.value.trim();
-        this.filters.montoMin = minAmount === null ? '' : String(minAmount);
-        this.filters.montoMax = maxAmount === null ? '' : String(maxAmount);
-        this.filters.fechaDesde = fdInput.value;
-        this.filters.fechaHasta = fhInput.value;
-        Modal.hide();
-        this.render({ month: this.currentMonth });
-      }
-    }));
-
-    Modal.show('Filtrar transacciones', form, { footer });
+    })]);
+    Modal.show('Filtrar transacciones', form, { footer, onClose: apply });
   }
 };

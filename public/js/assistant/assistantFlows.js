@@ -500,7 +500,7 @@ const AssistantFlows = (() => {
             .sort((a, b) => a.date.localeCompare(b.date))
             .map(item => {
               const pending = (item.parts || []).filter(part => Number(part.remainingAmount) > 0)
-                .map(part => money(part.remainingAmount, part.currencyCode)).join(' + ');
+                .map(part => `${modalityTitle(part.modality)} ${money(part.remainingAmount, part.currencyCode)}`).join(' + ');
               const late = item.date < today() ? ' · vencido' : '';
               return { value: item.key, label: `${monthName(item.period || item.date)} — vence el ${day(item.date)}`, hint: `Falta cobrar ${pending}${late}` };
             });
@@ -511,40 +511,52 @@ const AssistantFlows = (() => {
           const row = dialog && dialog.querySelector(`tr[data-rent-month="${CSS.escape(value)}"]`);
           D.focus(row);
           const button = row && $$('button', row).find(item => item.textContent.trim() === 'Registrar cobro');
-          if (button) await D.click(button);
-          else RentalPeriods.collectMonth(c.a.asset, value, null);
+          if (c.preset.contractId) await RentalPeriods.collectMonth(c.a.asset, value, null, c.preset.contractId);
+          else if (button) await D.click(button);
+          else await RentalPeriods.collectMonth(c.a.asset, value, null);
           await D.dialog('Registrar cobro', 12000);
         }
       }];
       const dialog = D.top();
       if (ctx.a.month && dialog && D.title(dialog).startsWith('Registrar cobro')) {
-        $$('fieldset[data-rent-line]', dialog).forEach(set => {
+        const sets = $$('fieldset[data-rent-line]', dialog);
+        sets.forEach(set => {
           const kind = set.dataset.rentLine;
           const amountInput = $$('input[data-money-input]', set).find(item => (item.getAttribute('aria-label') || '').startsWith('Importe '));
           const L = amountInput ? amountInput.getAttribute('aria-label').slice('Importe '.length) : modalityTitle(kind);
-          const pendingMatch = /pendiente\s+(.+)$/i.exec((set.querySelector('legend') || {}).textContent || '');
+          const pending = set.querySelector('[data-rent-pending]')?.textContent;
+          const selected = set.querySelector('[data-rent-selected]');
+          if (ctx.preset.contractId && !selected.checked) return;
+          const isSelected = () => selected.checked;
           const inSet = label => () => D.field(D.top().querySelector(`fieldset[data-rent-line="${kind}"]`), label);
+          if (sets.length > 1 && !ctx.preset.contractId) steps.push({
+            key: `${kind}.selected`, type: 'choose', ask: `¿Te pagaron la modalidad ${L}?`,
+            options: async () => [{ value: 'yes', label: 'Sí, registrar el cobro' }, { value: 'no', label: 'No, dejar pendiente' }],
+            apply: async (c, value) => D.set(selected, value === 'yes')
+          });
           steps.push(
             formMoneyStep(`${kind}.amount`, inSet(`Importe ${L}`), `${L}: ¿cuánto te pagaron?`,
               'Si es menos de lo pendiente, queda como pago parcial y el resto sigue pendiente.',
-              { options: () => [{ value: amountInput ? MoneyInput.value(amountInput) : null, label: `Todo lo pendiente${pendingMatch ? ` (${pendingMatch[1]})` : ''}` }].filter(item => item.value) }),
+              { when: isSelected, options: () => [{ value: amountInput ? MoneyInput.value(amountInput) : null, label: `Todo lo pendiente${pending ? ` (${pending})` : ''}` }].filter(item => item.value) }),
             {
               key: `${kind}.account`, type: 'choose',
+              when: isSelected,
               ask: `${L}: ¿a qué cuenta entró el dinero?`,
               why: 'Solo aparecen cuentas de la moneda del alquiler. El dinero se suma al saldo de esa cuenta.',
               options: async () => D.options(inSet(`Cuenta (${L})`)()),
               apply: async (c, value) => D.set(inSet(`Cuenta (${L})`)(), value)
             },
-            formDateStep(`${kind}.date`, inSet(`Fecha de cobro (${L})`), `${L}: ¿qué día te pagaron?`, 'No puede ser una fecha futura.'),
+            formDateStep(`${kind}.date`, inSet(`Fecha de cobro (${L})`), `${L}: ¿qué día te pagaron?`, 'No puede ser una fecha futura.', { when: isSelected }),
             {
               key: `${kind}.method`, type: 'choose',
+              when: isSelected,
               ask: `${L}: ¿cómo te pagaron?`,
               why: 'Si fue con cheque, te pregunto en cuántos días se cobra y la app te avisa cuando llegue la fecha.',
               options: async () => [{ value: 'Transferencia', label: 'Transferencia' }, { value: 'Efectivo', label: 'Efectivo' }, { value: 'Cheque', label: 'Cheque' }],
               apply: async (c, value) => D.set(inSet(`Medio de cobro (${L})`)(), value)
             },
             {
-              key: `${kind}.days`, type: 'number', when: c => c.a[`${kind}.method`] === 'Cheque',
+              key: `${kind}.days`, type: 'number', when: c => isSelected() && c.a[`${kind}.method`] === 'Cheque',
               ask: `${L}: ¿en cuántos días se cobra el cheque?`,
               why: 'Entre 1 y 365 días. El ingreso se registra en la fecha en que se cobra el cheque.',
               options: () => [30, 60, 90].map(value => ({ value, label: `${value} días` })),
@@ -553,6 +565,7 @@ const AssistantFlows = (() => {
             },
             {
               key: `${kind}.class`, type: 'choose',
+              when: isSelected,
               ask: `${L}: ¿se facturó?`,
               why: 'A = declarado (con factura). B = sin facturar. La locación suele ser A; comodato y mutuo, B.',
               options: async () => [{ value: 'A', label: 'Sí, con factura (A)' }, { value: 'B', label: 'No, sin factura (B)' }],
@@ -560,7 +573,7 @@ const AssistantFlows = (() => {
             },
             {
               key: `${kind}.tenantAccount`, type: 'choose',
-              when: () => { const box = D.top() && D.top().querySelector(`fieldset[data-rent-line="${kind}"] [data-tenant-account-box]`); return Boolean(box && !box.hidden && box.offsetParent !== null); },
+              when: () => { const box = D.top() && D.top().querySelector(`fieldset[data-rent-line="${kind}"] [data-tenant-account-box]`); return Boolean(isSelected() && box && !box.hidden && box.offsetParent !== null); },
               ask: `${L}: el inquilino también es titular, ¿de qué cuenta suya salió el dinero?`,
               why: 'La app registra también el gasto del inquilino en esa cuenta.',
               options: async () => D.options(inSet(`Cuenta del inquilino (titular) (${L})`)()),
@@ -573,7 +586,7 @@ const AssistantFlows = (() => {
     },
     summary: ctx => {
       const lines = [`Propiedad: ${ctx.labels.asset}`, `Mes: ${ctx.labels.month}`];
-      Object.keys(ctx.a).filter(key => key.endsWith('.amount')).forEach(key => {
+      Object.keys(ctx.a).filter(key => key.endsWith('.amount') && ctx.a[`${key.split('.')[0]}.selected`] !== 'no').forEach(key => {
         const kind = key.split('.')[0];
         lines.push(`${modalityTitle(kind)}: ${ctx.labels[key]} a ${ctx.labels[`${kind}.account`]}, el ${day(ctx.a[`${kind}.date`])}, por ${ctx.labels[`${kind}.method`].toLowerCase()}${ctx.a[`${kind}.days`] ? ` a ${ctx.a[`${kind}.days`]} días` : ''}, ${ctx.a[`${kind}.class`] === 'A' ? 'con factura' : 'sin factura'}`);
       });
@@ -1350,7 +1363,7 @@ const AssistantFlows = (() => {
     obligation_overdue: alert => ({ flow: 'obl.pay', preset: { asset: alert.assetId || '__none__', obligation: alert.obligationId, occurrence: alert.occurrenceId } }),
     partial_payment: alert => ({ flow: 'obl.pay', preset: { asset: alert.assetId || '__none__', obligation: alert.obligationId, occurrence: alert.occurrenceId } }),
     tenant_obligation_pending: alert => ({ flow: 'obl.resolve', preset: { asset: alert.assetId || '__none__', obligation: alert.obligationId, occurrence: alert.occurrenceId } }),
-    rent_due: alert => ({ flow: 'rent.collect', preset: { asset: alert.assetId, month: alert.monthKey } }),
+    rent_due: alert => ({ flow: 'rent.collect', preset: { asset: alert.assetId, month: alert.monthKey, contractId: alert.contractId } }),
     cheque_due: alert => ({ flow: 'alert.cheque', preset: { alert: alert.id } }),
     transaction_cheque_due: alert => ({ flow: 'alert.confirmCheque', preset: { alert: alert.id } })
   };

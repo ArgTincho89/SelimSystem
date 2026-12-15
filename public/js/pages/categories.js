@@ -10,10 +10,12 @@ const CategoriesPage = {
 
   // Mounted by Configuración (section "categories"): loads the categories and paints them inside `panel`.
   async renderPanel(panel) {
-    panel.innerHTML = '<div class="loading">Cargando...</div>';
+    if (!panel.firstChild) panel.innerHTML = '<div class="loading">Cargando...</div>';
     try {
       const categories = await API.categories.list();
+      const restoreScroll = captureScroll(panel);
       this.renderContent(panel, categories);
+      restoreScroll();
     } catch (err) {
       panel.innerHTML = `<div class="empty-state"><p>Error: ${err.message}</p></div>`;
     }

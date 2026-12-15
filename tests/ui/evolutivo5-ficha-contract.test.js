@@ -13,7 +13,7 @@ function loadAssetsPage() {
 
 describe('Evolutivo 5 asset ficha redesign contract', () => {
   const source = read('js/pages/assets.js');
-  const ficha = source.slice(source.indexOf('  async showDetails(id) {'), source.indexOf('  async renderRecoveries(asset, container) {'));
+  const ficha = source.slice(source.indexOf('  async showDetails('), source.indexOf('  async renderRecoveries('));
   const page = loadAssetsPage();
 
   it('never offers a button labelled "Alquileres" nor "Editar alquiler" in the list or the ficha', () => {
@@ -36,7 +36,7 @@ describe('Evolutivo 5 asset ficha redesign contract', () => {
   });
 
   it('has the ficha header with Editar, Ver historial and the rental access', () => {
-    const header = ficha.slice(ficha.indexOf('renderFichaHeader(asset) {'), ficha.indexOf('  // "Ver alquiler" when'));
+    const header = ficha.slice(ficha.indexOf('renderFichaHeader(asset, reload) {'), ficha.indexOf('  // "Ver alquiler" when'));
     expect(header).toContain("textContent: 'Editar'");
     expect(header).toContain("textContent: 'Ver historial'");
     expect(header).toContain('this.rentalAccessButton(asset');
@@ -59,8 +59,8 @@ describe('Evolutivo 5 asset ficha redesign contract', () => {
     expect(ficha).toContain("textContent: 'Agregar obligación'");
     expect(ficha).toContain('!tenantSide && next.status');
     expect(ficha).toContain('tenantSide && !next.resolution');
-    expect(ficha).toContain('ObligationsPage.pay(obligation, occurrence)');
-    expect(ficha).toContain('ObligationsPage.showResolveModal(obligation, occurrence)');
+    expect(ficha).toContain('ObligationsPage.pay(obligation, occurrence, reload)');
+    expect(ficha).toContain('ObligationsPage.showResolveModal(obligation, occurrence, reload)');
   });
 
   it('shows the empty rental state, the disabled declare action with its hint and the rental history access', () => {
@@ -72,7 +72,7 @@ describe('Evolutivo 5 asset ficha redesign contract', () => {
   });
 
   it('does not render the old rental sections inside the ficha', () => {
-    expect(ficha.slice(0, ficha.indexOf('renderFichaHeader(asset) {'))).not.toContain('renderRentals');
+    expect(ficha.slice(0, ficha.indexOf('renderFichaHeader(asset, reload) {'))).not.toContain('renderRentals');
     expect(ficha).not.toContain('Declarar nuevo alquiler');
   });
 

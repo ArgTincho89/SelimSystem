@@ -67,18 +67,23 @@ describe('Month-level rent: Mixto classification, month status, alerts and undo'
     expect(done.collectionIds).toHaveLength(3);
   });
 
-  test('Avisos has one entry per declaration month with its parts', async () => {
-    const alerts = (await f.agent.get('/api/alerts?type=rent_due&limit=200')).body;
-    const ofJanuary = alerts.filter(item => item.date === '2025-01-01');
-    expect(ofJanuary).toHaveLength(1);
-    expect(ofJanuary[0].parts.map(item => item.modality)).toEqual(['locacion', 'comodato', 'mutuo']);
-    expect(new Set(alerts.map(item => item.id)).size).toBe(alerts.length);
-    await collect([line('locacion')]);
-    const after = (await f.agent.get('/api/alerts?type=rent_due&limit=200')).body.filter(item => item.date === '2025-01-01');
-    expect(after).toHaveLength(1);
-    expect(after[0].parts.find(item => item.modality === 'locacion').remainingAmount).toBe(0);
-    await collect([line('comodato'), line('mutuo')]);
-    expect((await f.agent.get('/api/alerts?type=rent_due&limit=200')).body.filter(item => item.date === '2025-01-01')).toHaveLength(0);
+  test('Avisos tracks each modality and keeps its ID until the balance is collected', async () => {
+    const januaryAlerts = async () => (await f.agent.get('/api/alerts?type=rent_due&limit=200')).body.filter(item => item.date === '2025-01-01');
+    const initial = await januaryAlerts();
+    expect(initial).toHaveLength(3);
+    expect(new Set(initial.map(item => item.id)).size).toBe(3);
+    expect(new Set(initial.map(item => item.monthKey))).toEqual(new Set([(await january()).key]));
+    const byModality = Object.fromEntries(initial.map(item => [item.modality, item]));
+    expect(byModality.locacion).toMatchObject({ amountMinor: 12100000, amount: 121000, currencyCode: 'ARS' });
+    expect(byModality.locacion.title).toMatch(/^Alquiler de enero · .+ \(Locación\)$/);
+    expect(byModality.comodato.title).toMatch(/\(Comodato\)$/);
+    expect(byModality.mutuo.title).toMatch(/\(Mutuo\)$/);
+    expect((await collect([line('locacion', { amount: 21000 }), line('comodato')])).status).toBe(201);
+    const after = await januaryAlerts();
+    expect(after.map(item => item.id).sort()).toEqual([byModality.locacion.id, byModality.mutuo.id].sort());
+    expect(after.find(item => item.modality === 'locacion').amount).toBe(100000);
+    expect((await collect([line('locacion', { amount: 100000 }), line('mutuo')])).status).toBe(201);
+    expect(await januaryAlerts()).toHaveLength(0);
   });
 
   test('undo deletes receipts whose only target was the collection (and the file) and unlinks the rest', async () => {

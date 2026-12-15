@@ -34,13 +34,15 @@ const EntitiesPage = {
   },
 
   async renderPanel(panel, role) {
-    panel.replaceChildren(create('div', { className: 'loading', textContent: 'Cargando...' }));
+    if (!panel.firstChild) panel.replaceChildren(create('div', { className: 'loading', textContent: 'Cargando...' }));
     try {
       const [entities, categories] = await Promise.all([API.owners.list(), API.categories.list().catch(() => [])]);
       this.categories = categories;
       this.allEntities = entities;
       this.entities = entities.filter(entity => (entity.roles || ['owner']).includes(role));
+      const restoreScroll = captureScroll(panel);
       this.renderList(panel, role);
+      restoreScroll();
     } catch (error) {
       panel.replaceChildren(create('div', { className: 'empty-state', textContent: `No se pudieron cargar los datos: ${error.message}` }));
     }

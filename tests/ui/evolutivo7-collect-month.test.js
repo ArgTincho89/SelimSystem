@@ -11,7 +11,7 @@ describe('Evolutivo 7 "Registrar cobro": partial payments, cheque and receipt', 
     totals: [{ currencyCode: 'ARS', remainingMinor: 7100000, remainingAmount: 71000 }],
     parts: [{ occurrenceId: 'o1', modality: 'locacion', currencyCode: 'ARS', remainingMinor: 7100000, remainingAmount: 71000, ivaPercent: 21, status: 'partially_collected' }]
   };
-  const setup = ({ confirmed = true } = {}) => {
+  const setup = ({ confirmed = true, parts = month.parts } = {}) => {
     let doc = null;
     const MoneyInput = {
       create: ({ value, ariaLabel }) => { const el = doc.createElement('input'); el.value = value == null ? '' : String(value); el.setAttribute('aria-label', ariaLabel); return el; },
@@ -21,7 +21,7 @@ describe('Evolutivo 7 "Registrar cobro": partial payments, cheque and receipt', 
     const pushed = [];
     const API = {
       rentals: {
-        months: jest.fn(async () => [month]),
+        months: jest.fn(async () => [{ ...month, parts }]),
         collectMonth: jest.fn(async () => ({ id: 'g1', transactionIds: ['t1'], partial: true }))
       },
       accounts: { list: jest.fn(async () => [{ id: 'acc', activo: true, currency: 'ARS', nombre: 'Caja', primary: true }]) },
@@ -86,6 +86,27 @@ describe('Evolutivo 7 "Registrar cobro": partial payments, cheque and receipt', 
     await flush();
     expect(ctx.ConfirmDialog.open).not.toHaveBeenCalled();
     expect(ctx.API.rentals.collectMonth).toHaveBeenCalled();
+  });
+
+  it('selects only the alert contract and sends just the checked lines', async () => {
+    const [locacion] = month.parts;
+    const parts = [
+      { ...locacion, contractId: 'c1' },
+      { ...locacion, occurrenceId: 'o2', contractId: 'c2', modality: 'comodato', ivaPercent: 0 },
+      { ...locacion, occurrenceId: 'o3', contractId: 'c3', modality: 'mutuo', ivaPercent: 0 }
+    ];
+    const ctx = setup({ parts });
+    await ctx.RentalPeriods.collectMonth('a1', 'k1', null, 'c2');
+    const { body, options } = ctx.pushed[0];
+    const boxes = body.findAll(element => element.dataset.rentSelected);
+    expect(boxes.map(box => box.checked)).toEqual([false, true, false]);
+    byLabel(body, 'Importe Locación').value = '';
+    boxes[2].checked = true;
+    boxes[2].dispatch('change');
+    options.footer.children[0].click();
+    await flush();
+    expect(ctx.API.rentals.collectMonth.mock.calls[0][0].lines.map(line => [line.occurrenceId, line.clasificacion])).toEqual([['o2', 'B'], ['o3', 'B']]);
+    expect(ctx.ConfirmDialog.open).not.toHaveBeenCalled();
   });
 
   it('"Cheque" shows the required "Días" field and sends them', async () => {

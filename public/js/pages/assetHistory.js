@@ -38,11 +38,15 @@ const AssetHistory = {
       yearSelect.value = state.year;
     };
     const ctx = { asset, reload: () => load() };
+    let requestId = 0;
     const load = async () => {
-      list.replaceChildren(Feedback.loading('Cargando historial...'));
+      const request = ++requestId;
       try {
-        history = await API.assets.history(assetId, { year: state.year, month: state.month });
+        const next = await API.assets.history(assetId, { year: state.year, month: state.month });
+        if (request !== requestId) return;
+        history = next;
       } catch (error) {
+        if (request !== requestId) return;
         list.replaceChildren(Feedback.error(`No se pudo cargar el historial: ${error.message}`, { onRetry: load }));
         return;
       }
@@ -51,7 +55,9 @@ const AssetHistory = {
       fillYears(history.years);
       monthSelect.value = state.month;
       status.textContent = state.month === 'all' ? `Todo ${state.year}` : `${this.MONTH_NAMES[Number(state.month) - 1]} ${state.year}`;
+      const restoreScroll = captureScroll(list);
       this.renderList(list, history, ctx);
+      restoreScroll();
     };
     on(yearSelect, 'change', () => { state.year = yearSelect.value; load(); });
     on(monthSelect, 'change', () => { state.month = monthSelect.value; load(); });
@@ -247,8 +253,7 @@ const AssetHistory = {
     try {
       const { obligation, occurrence } = await this.occurrenceOf(row);
       await ObligationsPage.loadLookups();
-      ObligationsPage.onChange = afterDone;
-      await ObligationsPage.pay(obligation, occurrence);
+      await ObligationsPage.pay(obligation, occurrence, afterDone);
     } catch (error) { showToast(error.message, 'error'); }
   },
 
@@ -256,8 +261,7 @@ const AssetHistory = {
     try {
       const { obligation, occurrence } = await this.occurrenceOf(row);
       await ObligationsPage.loadLookups();
-      ObligationsPage.onChange = afterDone;
-      await ObligationsPage.showResolveModal(obligation, occurrence);
+      await ObligationsPage.showResolveModal(obligation, occurrence, afterDone);
     } catch (error) { showToast(error.message, 'error'); }
   },
 

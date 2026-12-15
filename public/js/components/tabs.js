@@ -14,12 +14,14 @@ const Tabs = {
     const fill = async id => {
       const entry = entries.get(id);
       const token = (entry.token = (entry.token || 0) + 1);
-      entry.panel.replaceChildren(create('div', { className: 'loading', textContent: 'Cargando...' }));
+      if (!entry.rendered) entry.panel.replaceChildren(create('div', { className: 'loading', textContent: 'Cargando...' }));
       try {
         const content = await entry.tab.render();
         if (token !== entry.token) return;
+        const restoreScroll = captureScroll(entry.panel);
         entry.panel.replaceChildren(...(content ? [content] : []));
         entry.rendered = true;
+        restoreScroll();
       } catch (error) {
         if (token !== entry.token) return;
         entry.panel.replaceChildren(create('p', { className: 'empty-state', role: 'alert', textContent: `No se pudo cargar esta sección: ${error.message}` }));

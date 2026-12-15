@@ -125,7 +125,7 @@ describe('Evolutivo 6 UndoDialog and mandatory notes UI contract', () => {
     it('blocks the resolve submit when the note is empty and shows the required error', async () => {
       const { ObligationsPage, API, Modal } = setup();
       await ObligationsPage.showResolveModal({ id: 'o1', assetId: null, title: 'Expensas' }, { id: 'occ1', date: '2026-11-10', currencyCode: 'ARS', tenantDueAmount: 1000 });
-      const form = Modal.show.mock.calls[0][1];
+      const form = Modal.push.mock.calls[0][1];
       const notes = form.find(item => item.tagName === 'TEXTAREA');
       notes.value = '   ';
       submit(form);

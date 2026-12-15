@@ -4,7 +4,7 @@ const path = require('path');
 const read = file => fs.readFileSync(path.join(__dirname, '../../public', file), 'utf8');
 const payDialog = () => {
   const source = read('js/pages/obligations.js');
-  return source.slice(source.indexOf('async pay(obligation, occurrence)'), source.indexOf('async addNote'));
+  return source.slice(source.indexOf('async pay('), source.indexOf('  // Soft delete'));
 };
 
 describe('Evolutivo 2 S10 pay dialog and receipts contract', () => {
@@ -12,7 +12,7 @@ describe('Evolutivo 2 S10 pay dialog and receipts contract', () => {
     const dialog = payDialog();
     expect(dialog).not.toContain('prompt(');
     expect(dialog).toContain('API.obligations.paymentContext(');
-    expect(dialog).toContain("Modal.show('Registrar pago'");
+    expect(dialog).toContain("Modal.push('Registrar pago'");
   });
 
   it('keeps the amount as the first and only money input', () => {
@@ -47,7 +47,7 @@ describe('Evolutivo 2 S10 pay dialog and receipts contract', () => {
   });
 
   it('reuses the same dialog from the alerts page', () => {
-    expect(read('js/pages/alerts.js')).toContain('ObligationsPage.pay(obligation, occurrence)');
+    expect(read('js/pages/alerts.js')).toContain('ObligationsPage.pay(obligation, occurrence, () => this.reload())');
   });
 
   it('builds view and download receipt links in the api and the asset views', () => {

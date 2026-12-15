@@ -617,22 +617,19 @@ function rentAlerts(db, userId, { today, leadDays = 5, expiryDays = 30, adjustme
   const activeContracts = db.findAll('rentalContracts', userId).filter(contract => contract.status === 'active');
   const views = activeContracts.flatMap(contract => generateOccurrences(db, userId, contract, rentEnd));
   const contractsById = new Map(activeContracts.map(contract => [contract.id, contract]));
-  monthViews(views.filter(item => contractsById.has(item.contractId)), today)
-    .filter(month => month.status !== 'collected' && (month.date < today || month.date <= rentEnd))
+  monthViews(views, today)
+    .filter(month => month.date <= rentEnd)
     .forEach(month => {
-      const open = month.parts.filter(part => part.remainingMinor > 0);
-      const first = open[0] || month.parts[0];
-      const contract = contractsById.get(first.contractId);
-      const declarationKey = month.declarationId || `contract:${first.contractId}`;
-      items.push({
-        contractId: contract.id, assetId: contract.assetId, tenantIds: contract.tenantIds || [],
-        modality: month.parts.length === 1 ? first.modality : null, type: 'rent_due', id: `rent:${declarationKey}:${month.date}`,
-        date: month.date, period: month.period, monthKey: month.key, declarationId: month.declarationId,
-        rentOccurrenceId: String(first.occurrenceId).startsWith('virtual:') ? null : first.occurrenceId,
-        amount: first.remainingAmount, expectedAmount: first.rentAmount, currencyCode: first.currencyCode,
-        totals: month.totals.map(row => ({ currencyCode: row.currencyCode, expectedAmount: row.rentAmount, remainingAmount: row.remainingAmount })),
-        parts: month.parts.map(part => ({ occurrenceId: part.occurrenceId, contractId: part.contractId, modality: part.modality, currencyCode: part.currencyCode, expectedAmount: part.rentAmount, paidAmount: part.paidAmount, remainingAmount: part.remainingAmount, status: part.status })),
-        status: month.date < today ? 'overdue' : month.status
+      month.parts.filter(part => part.remainingMinor > 0).forEach(part => {
+        const contract = contractsById.get(part.contractId);
+        items.push({
+          contractId: contract.id, assetId: contract.assetId, tenantIds: contract.tenantIds || [],
+          modality: part.modality, type: 'rent_due', id: `rent:contract:${contract.id}:${month.date}`,
+          date: month.date, period: month.period, monthKey: month.key, declarationId: month.declarationId,
+          rentOccurrenceId: String(part.occurrenceId).startsWith('virtual:') ? null : part.occurrenceId,
+          amountMinor: part.remainingMinor, amount: part.remainingAmount, expectedAmount: part.rentAmount, currencyCode: part.currencyCode,
+          status: month.date < today ? 'overdue' : part.status
+        });
       });
     });
   activeContracts.forEach(contract => {

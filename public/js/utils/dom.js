@@ -107,3 +107,40 @@ function showToast(message, type = 'success') {
 function clearElement(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
+
+// Keep both the viewport and any enclosing scroll areas (including modal panels).
+function captureScroll(element) {
+  if (typeof window === 'undefined') return () => {};
+  const x = window.scrollX;
+  const y = window.scrollY;
+  const positions = [];
+  for (let node = element; node && node !== document.scrollingElement; node = node.parentElement) {
+    if (node.scrollTop) positions.push([node, node.scrollTop]);
+  }
+  return () => {
+    positions.forEach(([node, top]) => { if (node.isConnected !== false) node.scrollTop = top; });
+    if (typeof window.scrollTo === 'function' && (window.scrollX !== x || window.scrollY !== y)) {
+      window.scrollTo(x, y);
+    }
+  };
+}
+
+function latestPageRequest(page) {
+  const token = (page.requestId || 0) + 1;
+  page.requestId = token;
+  const navigation = typeof Router === 'undefined' ? null : Router.navigationId;
+  return () => token === page.requestId && (navigation === null || navigation === Router.navigationId);
+}
+
+function bindSelectFilters(form, fields, apply) {
+  const update = () => apply(Object.fromEntries(Object.entries(fields).map(([key, control]) => [key, control.value])));
+  Object.values(fields).forEach(control => on(control, 'change', update));
+  on(form, 'submit', event => event.preventDefault());
+  form.appendChild(create('button', {
+    className: 'btn btn-ghost', type: 'button', textContent: 'Limpiar',
+    onClick: () => {
+      Object.values(fields).forEach(control => { control.value = ''; });
+      update();
+    }
+  }));
+}

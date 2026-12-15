@@ -41,13 +41,14 @@ const WealthRecords = {
     return create('section', { className: 'wealth-records-section', style: { borderTop: '1px solid var(--border-color)', marginTop: '16px', paddingTop: '12px' } }, [create('h4', { textContent: titleText })]);
   },
 
-  async renderPanel(container, targetType, targetId) {
+  async renderPanel(container, targetType, targetId, state = {}) {
     const documentsBox = create('div');
     const notesBox = create('div');
     container.append(documentsBox, notesBox);
     await Promise.all([
-      this.renderDocuments(documentsBox, { load: () => API.documents.list(targetType, targetId), upload: file => API.documents.upload(targetType, targetId, file) }),
+      this.renderDocuments(documentsBox, { filters: state.documents ||= {}, load: () => API.documents.list(targetType, targetId), upload: file => API.documents.upload(targetType, targetId, file) }),
       this.renderNotes(notesBox, {
+        filters: state.notes ||= {},
         load: range => API.wealthNotes.list(targetType, targetId, range),
         create: data => API.wealthNotes.create({ targetType, targetId, ...data })
       })
@@ -57,12 +58,14 @@ const WealthRecords = {
   // config: { load(): Promise<documents[]>, upload(file): Promise, targets?: [{value,label}] , title? }
   async renderDocuments(container, config) {
     const section = this.section(config.title || 'Documentos');
-    const filters = { name: '', type: '', from: '', to: '' };
+    const filters = config.filters || {};
     const list = create('div', { className: 'records-list', style: { display: 'grid', gap: '8px', marginTop: '8px' } });
     const nameInput = create('input', { className: 'form-control', type: 'search', 'aria-label': 'Buscar documento por nombre', placeholder: 'Buscar por nombre' });
     const typeSelect = create('select', { className: 'form-control', 'aria-label': 'Filtrar por tipo' }, this.TYPE_OPTIONS.map(([value, label]) => create('option', { value, textContent: label })));
     const fromInput = create('input', { className: 'form-control', type: 'date', 'aria-label': 'Cargados desde' });
     const toInput = create('input', { className: 'form-control', type: 'date', 'aria-label': 'Cargados hasta' });
+    const controls = { name: nameInput, type: typeSelect, from: fromInput, to: toInput };
+    Object.entries(controls).forEach(([key, input]) => { input.value = filters[key] || ''; });
     const filterBar = create('div', { className: 'records-filters', style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'end' } }, [
       this.field('Nombre', nameInput), this.field('Tipo', typeSelect), this.field('Desde', fromInput), this.field('Hasta', toInput)
     ]);
@@ -79,12 +82,12 @@ const WealthRecords = {
 
     let documents = [];
     const renderList = () => {
+      const restoreScroll = captureScroll(list);
       const visible = this.filterDocuments(documents, filters);
       if (!visible.length) {
         list.replaceChildren(Feedback.empty({ message: documents.length ? 'Ningún documento coincide con los filtros.' : Feedback.MESSAGES.noDocuments, ...(documents.length ? {} : { actionLabel: 'Cargar documento', onAction: () => fileInput.focus() }) }));
-        return;
-      }
-      list.replaceChildren(...visible.map(item => this.documentRow(item, reload)));
+      } else list.replaceChildren(...visible.map(item => this.documentRow(item, reload)));
+      restoreScroll();
     };
     const reload = async () => {
       try {
@@ -148,12 +151,16 @@ const WealthRecords = {
   // config: { load({from,to}): Promise<notes[]>, create(data): Promise, title? }
   async renderNotes(container, config) {
     const section = this.section(config.title || 'Notas');
-    const state = { from: '', to: '', order: 'desc' };
+    const state = config.filters || {};
     const list = create('div', { className: 'records-list', style: { display: 'grid', gap: '8px', marginTop: '8px' } });
     const fromInput = create('input', { className: 'form-control', type: 'date', 'aria-label': 'Notas desde' });
     const toInput = create('input', { className: 'form-control', type: 'date', 'aria-label': 'Notas hasta' });
     const clearButton = create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Quitar filtro' });
     const orderButton = create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Más recientes primero', 'aria-label': 'Cambiar el orden por fecha' });
+    fromInput.value = state.from || '';
+    toInput.value = state.to || '';
+    const showOrder = () => { orderButton.textContent = state.order === 'asc' ? 'Más antiguas primero' : 'Más recientes primero'; };
+    showOrder();
     const filterBar = create('div', { className: 'records-filters', style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'end' } },
       [this.field('Desde', fromInput), this.field('Hasta', toInput), clearButton, orderButton]);
     const dateInput = create('input', { className: 'form-control', type: 'date', value: new Date().toISOString().slice(0, 10), 'aria-label': 'Fecha de la nota' });
@@ -164,17 +171,22 @@ const WealthRecords = {
     section.append(filterBar, list, form);
     container.appendChild(section);
 
+    let requestId = 0;
     const reload = async () => {
+      const request = ++requestId;
       try {
-        const notes = this.sortNotes(await config.load({ from: state.from, to: state.to }), state.order);
+        const rows = await config.load({ from: state.from || '', to: state.to || '' });
+        if (request !== requestId) return;
+        const notes = this.sortNotes(rows, state.order);
+        const restoreScroll = captureScroll(list);
         if (!notes.length) {
           list.replaceChildren(state.from || state.to
             ? Feedback.empty({ message: Feedback.MESSAGES.noNotesInRange, actionLabel: 'Quitar filtro', onAction: () => clearButton.click() })
             : Feedback.empty({ message: 'No hay notas cargadas.', actionLabel: 'Añadir nota', onAction: () => contentInput.focus() }));
-          return;
-        }
-        list.replaceChildren(...notes.map(note => this.noteRow(note, config, reload)));
+        } else list.replaceChildren(...notes.map(note => this.noteRow(note, config, reload)));
+        restoreScroll();
       } catch (error) {
+        if (request !== requestId) return;
         list.replaceChildren(Feedback.error(`No se pudieron cargar las notas: ${error.message}`, { onRetry: reload }));
       }
     };
@@ -182,8 +194,8 @@ const WealthRecords = {
     toInput.addEventListener('change', () => { state.to = toInput.value; reload(); });
     clearButton.addEventListener('click', () => { state.from = ''; state.to = ''; fromInput.value = ''; toInput.value = ''; reload(); });
     orderButton.addEventListener('click', () => {
-      state.order = state.order === 'desc' ? 'asc' : 'desc';
-      orderButton.textContent = state.order === 'desc' ? 'Más recientes primero' : 'Más antiguas primero';
+      state.order = state.order === 'asc' ? 'desc' : 'asc';
+      showOrder();
       reload();
     });
     addButton.addEventListener('click', async () => {

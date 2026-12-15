@@ -103,10 +103,11 @@ const RentalPeriods = {
     const refreshProviders = () => {
       const names = [...new Set(data.flatMap(period => period.obligations.map(item => item.counterpart)).filter(Boolean))].sort();
       provider.replaceChildren(create('option', { value: '', textContent: 'Todos los proveedores' }), ...names.map(name => create('option', { value: name, textContent: name })));
-      provider.value = names.includes(filters.provider) ? filters.provider : '';
-      filters.provider = provider.value;
+      if (filters.provider && !names.includes(filters.provider)) provider.appendChild(create('option', { value: filters.provider, textContent: filters.provider }));
+      provider.value = filters.provider;
     };
     const paint = () => {
+      const restoreScroll = captureScroll(root);
       const rows = this.applyFilters(data, filters);
       table.setRows(rows);
       empty.hidden = rows.length > 0;
@@ -116,16 +117,22 @@ const RentalPeriods = {
         const message = !data.length ? 'No hay períodos de alquiler en este año.' : pending ? Feedback.MESSAGES.noPendingPeriods : 'No hay períodos que coincidan con estos filtros.';
         empty.append(Feedback.empty({ message, actionLabel: 'Limpiar filtros', onAction: () => clear.click() }));
       }
+      restoreScroll();
     };
+    let requestId = 0;
     const load = async () => {
+      const request = ++requestId;
       table.element.setAttribute('aria-busy', 'true');
       try {
-        data = await API.rentals.declarations.periods(ctx.declarationId, { from: `${filters.year}-01`, to: `${filters.year}-12` });
+        const periods = await API.rentals.declarations.periods(ctx.declarationId, { from: `${filters.year}-01`, to: `${filters.year}-12` });
+        if (request !== requestId) return;
+        data = periods;
       } catch (error) {
+        if (request !== requestId) return;
         empty.hidden = false;
         empty.replaceChildren(Feedback.error(`No se pudieron cargar los períodos: ${error.message}`, { onRetry: () => load() }));
         return;
-      } finally { table.element.removeAttribute('aria-busy'); }
+      } finally { if (request === requestId) table.element.removeAttribute('aria-busy'); }
       refreshProviders();
       paint();
     };
@@ -376,16 +383,20 @@ const RentalPeriods = {
   // (with "Cheque" and its "Días") and destination account, plus an optional receipt. Each line becomes its own
   // income transaction; all of them are grouped in one collection, so "Deshacer cobro" undoes them together.
   // A lower amount asks whether it is a partial payment; the period then stays "Parcialmente cancelado".
-  async collectMonth(assetId, monthKey, onDone = null) {
+  async collectMonth(assetId, monthKey, onDone = null, selectedContractId = null) {
     try {
       const [months, accounts, paymentMethods] = await Promise.all([API.rentals.months(assetId), API.accounts.list(), API.finance.paymentMethods().catch(() => [])]);
       const month = (months || []).find(item => item.key === monthKey);
       const open = month ? month.parts.filter(part => part.remainingMinor > 0) : [];
       if (!open.length) { showToast('Ese mes ya no tiene saldo pendiente de cobro', 'error'); return; }
+      if (selectedContractId && !open.some(part => part.contractId === selectedContractId)) {
+        showToast('Esa modalidad ya no tiene saldo pendiente de cobro', 'error');
+        return;
+      }
       // A titular tenant also gets the expense of what it pays: the tenants are resolved only when the month has them.
       const owners = open.some(part => (part.tenantIds || []).length) ? await API.owners.list().catch(() => []) : [];
       const body = create('div', { style: { maxHeight: '65vh', overflowY: 'auto', display: 'grid', gap: '10px' } });
-      body.appendChild(create('p', { textContent: `Mes ${formatDate(month.date)}: cada modalidad se registra como un ingreso propio en su cuenta. El mes figura como cobrado cuando se cobran todas sus modalidades.` }));
+      if (open.length > 1) body.appendChild(create('p', { textContent: 'Marcá las modalidades que querés cobrar. Cada una se registra como un ingreso en la cuenta elegida.' }));
       if (month.status === 'partially_collected') body.appendChild(create('p', { className: 'text-muted', dataset: { partialNotice: 'true' }, textContent: `Parcialmente cancelado: saldo pendiente ${(month.totals || []).filter(row => row.remainingMinor > 0).map(row => formatearMonedaConCodigo(row.remainingAmount, row.currencyCode)).join(' + ')}.` }));
       const methodList = create('datalist', { id: `rent-methods-${month.date}` });
       [...new Set(['Transferencia', 'Efectivo', 'Cheque', ...paymentMethods.map(item => item.name)])].forEach(name => methodList.appendChild(create('option', { value: name })));
@@ -431,12 +442,22 @@ const RentalPeriods = {
         const pending = part.status === 'partially_collected'
           ? `Parcialmente cancelado · saldo pendiente ${formatearMonedaConCodigo(part.remainingAmount, currency)}`
           : `pendiente ${formatearMonedaConCodigo(part.remainingAmount, currency)}`;
-        body.appendChild(create('fieldset', { className: 'card', style: { padding: '10px', display: 'grid', gap: '6px' }, dataset: { rentLine: part.modality || 'alquiler' } }, [
-          create('legend', { textContent: `${label} · ${pending}` }),
+        const selected = create('input', { type: 'checkbox', dataset: { rentSelected: 'true' } });
+        selected.checked = !selectedContractId || part.contractId === selectedContractId;
+        const fields = create('div', { style: { display: 'grid', gap: '6px' } }, [
           field(`Importe (${currency})`, amount), field('Clasificación', kind), iva,
           field('Fecha de cobro', date), field('Medio de cobro', method), chequeBox, field(`Cuenta de destino (${currency})`, account), tenantAccount.box
-        ]));
-        return { part, label, amount, kind, date, method, days, account, tenantAccount: tenantAccount.select };
+        ]);
+        const line = create('fieldset', { className: 'card', style: { padding: '10px' }, dataset: { rentLine: part.modality || 'alquiler' } }, [
+          create('legend', {}, [create('label', {}, [selected, ` Cobrar ${label}`])]),
+          create('p', { className: 'text-muted', textContent: pending, dataset: { rentPending: 'true' } }),
+          fields
+        ]);
+        const syncSelection = () => { fields.style.display = selected.checked ? 'grid' : 'none'; line.disabled = !selected.checked; };
+        on(selected, 'change', syncSelection);
+        syncSelection();
+        body.appendChild(line);
+        return { part, label, selected, amount, kind, date, method, days, account, tenantAccount: tenantAccount.select };
       });
       const attachment = DocumentViewer.fileField({ label: 'Comprobante de pago (opcional)', multiple: true });
       body.appendChild(attachment.element);
@@ -447,9 +468,11 @@ const RentalPeriods = {
       const submit = create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Registrar cobro' });
       submit.addEventListener('click', async () => {
         showError('');
-        if (!MoneyInput.validateAll(lines.map(line => line.amount))) return;
-        const chosen = lines.filter(line => MoneyInput.value(line.amount) > 0);
-        if (!chosen.length) return showError('Ingresá el importe a cobrar');
+        const chosen = lines.filter(line => line.selected.checked);
+        if (!chosen.length) return showError('Seleccioná al menos una modalidad');
+        if (!MoneyInput.validateAll(chosen.map(line => line.amount))) return;
+        const invalidAmount = chosen.find(line => !(MoneyInput.value(line.amount) > 0));
+        if (invalidAmount) return showError(`${invalidAmount.label}: ingresá el importe a cobrar`);
         const missing = chosen.find(line => !line.account.value);
         if (missing) return showError(`${missing.label}: seleccioná la cuenta de destino`);
         const noTenantAccount = chosen.find(line => line.tenantAccount && !line.tenantAccount.value);
@@ -458,9 +481,9 @@ const RentalPeriods = {
         if (noDays) return showError(`${noDays.label}: indicá en cuántos días se cobra el cheque (entre 1 y 365)`);
         const attachmentError = attachment.error();
         if (attachmentError) return showError(attachmentError);
-        const amounts = lines.map(line => ({ amount: MoneyInput.value(line.amount) || 0, remaining: line.part.remainingAmount }));
+        const amounts = chosen.map(line => ({ amount: MoneyInput.value(line.amount), remaining: line.part.remainingAmount }));
         if (this.isPartialCollection(amounts)) {
-          const details = lines.map(line => [line.label, `${formatearMonedaConCodigo(MoneyInput.value(line.amount) || 0, line.part.currencyCode)} de ${formatearMonedaConCodigo(line.part.remainingAmount, line.part.currencyCode)}`]);
+          const details = chosen.map(line => [line.label, `${formatearMonedaConCodigo(MoneyInput.value(line.amount), line.part.currencyCode)} de ${formatearMonedaConCodigo(line.part.remainingAmount, line.part.currencyCode)}`]);
           if (!(await this.confirmPartial(details))) return;
         }
         const payload = chosen.map(line => {
@@ -660,14 +683,19 @@ const MonthlySheet = {
     });
 
     const renderRows = () => {
+      const restoreScroll = captureScroll(table.element);
       const visible = this.filterRows(state.rows, state.filters);
       table.setRows(visible);
       totalsLine.textContent = visible.length
         ? this.totals(visible).map(item => `${item.currencyCode}: esperado ${AssetHistory.amountText(item.expected, item.currencyCode)} · ejecutado ${AssetHistory.amountText(item.executed, item.currencyCode)}`).join('  |  ')
         : '';
+      restoreScroll();
     };
     const fail = text => { message.textContent = text; message.setAttribute('role', 'alert'); };
+    let requestId = 0;
     const load = async () => {
+      const request = ++requestId;
+      table.element.setAttribute('aria-busy', 'false');
       if (!state.from || !state.to || state.from > state.to) { fail('El rango de meses no es válido.'); return; }
       if (this.monthCount(state.from, state.to) > this.MAX_MONTHS) { fail(`El rango elegido supera los ${this.MAX_MONTHS} meses. ${this.RANGE_NOTE}`); return; }
       message.textContent = this.RANGE_NOTE;
@@ -675,11 +703,13 @@ const MonthlySheet = {
       table.element.setAttribute('aria-busy', 'true');
       try {
         const history = await API.assets.history(assetId, { from: state.from, to: state.to });
+        if (request !== requestId) return;
         state.rows = history.rows;
         modalitySelect.replaceChildren(...this.modalityOptions(state.rows).map(([value, label]) => create('option', { value, textContent: label })));
         modalitySelect.value = state.filters.modality;
         renderRows();
       } catch (error) {
+        if (request !== requestId) return;
         fail(`No se pudo cargar la ficha mensual: ${error.message}`);
       }
       table.element.setAttribute('aria-busy', 'false');

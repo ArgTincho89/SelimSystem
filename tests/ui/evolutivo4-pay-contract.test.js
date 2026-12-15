@@ -6,7 +6,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../public', file),
 
 describe('Evolutivo 4 Registrar pago contract', () => {
   const source = read('js/pages/obligations.js');
-  const pay = source.slice(source.indexOf('  async pay(obligation, occurrence) {'), source.indexOf('  // Soft delete'));
+  const pay = source.slice(source.indexOf('  async pay('), source.indexOf('  // Soft delete'));
 
   it('asks for the expense-like fields', () => {
     ['Importe pagado', "'Cuenta'", 'Fecha de pago', "'Categoría'", 'Medio de pago (opcional)', 'Título (opcional)', "'Notas'", 'Comprobante (opcional)'].forEach(label => {
@@ -26,7 +26,8 @@ describe('Evolutivo 4 Registrar pago contract', () => {
     expect(pay).toContain('result.transaction?.id');
     expect(pay).toContain('El pago se registró, pero no se pudo adjuntar el comprobante');
     expect(source).toContain('API.documents.uploadTargets({ occurrenceId: occurrence.id, transactionId }, file)');
-    expect(pay).toMatch(/await this\.refresh\(\);\s*\}\);/);
+    expect(pay).toContain('onDone = () => this.refresh()');
+    expect(pay).toMatch(/await onDone\(\);\s*\}\);/);
   });
 
   it('renames the row action to Registrar pago and drops "Pagar"', () => {

@@ -13,7 +13,7 @@ const ObligationsPage = {
   accounts: [],
   paymentMethods: [],
   alerts: [],
-  onChange: null,
+  filters: {},
 
   // Loads the lookups the payment/resolution dialogs need, so they can run from the alerts center.
   async loadLookups() {
@@ -24,37 +24,41 @@ const ObligationsPage = {
     this.paymentMethods = paymentMethods;
   },
 
-  // After a change, either re-render this page or call the hook installed by another page.
-  async refresh() {
-    if (this.onChange) {
-      const callback = this.onChange;
-      this.onChange = null;
-      await callback();
-    } else await this.render();
-  },
+  refresh() { return this.render(); },
 
-  async render(filters = {}, focusId = null, newForAssetId = null) {
-    this.onChange = null;
+  async render(filters = this.filters, focusId = null, newForAssetId = null, drawResults = null) {
+    this.filters = filters;
+    const isCurrent = latestPageRequest(this);
     const content = $('#page-content');
     $('#navbar').style.display = '';
     content.style.paddingBottom = '';
-    content.innerHTML = '<div class="loading">Cargando obligaciones...</div>';
+    if (!content.querySelector('[data-filter-page="obligations"]')) content.innerHTML = '<div class="loading">Cargando obligaciones...</div>';
     try {
-      const [items, assets, owners, categories, accounts, alerts, paymentMethods] = await Promise.all([
-        API.obligations.list(filters), API.assets.list(), API.owners.list(), API.categories.list(), API.accounts.list(), API.obligations.alerts(), API.finance.paymentMethods()
+      const lookups = drawResults ? null : Promise.all([
+        API.assets.list(), API.owners.list(), API.categories.list(), API.accounts.list(), API.obligations.alerts(), API.finance.paymentMethods()
       ]);
+      const [items, related] = await Promise.all([API.obligations.list(filters), lookups]);
+      if (!isCurrent()) return;
       this.items = items;
-      this.assets = assets;
-      this.owners = owners;
-      this.categories = categories;
-      this.accounts = accounts.filter(account => account.activo);
-      this.alerts = alerts;
-      this.paymentMethods = paymentMethods;
-      this.renderContent(content, filters);
+      if (related) {
+        const [assets, owners, categories, accounts, alerts, paymentMethods] = related;
+        this.assets = assets;
+        this.owners = owners;
+        this.categories = categories;
+        this.accounts = accounts.filter(account => account.activo);
+        this.alerts = alerts;
+        this.paymentMethods = paymentMethods;
+      }
+      const restoreScroll = captureScroll(content);
+      if (drawResults) drawResults();
+      else this.renderContent(content, filters);
+      restoreScroll();
       if (focusId) this.focusObligation(content, focusId);
       if (newForAssetId) this.showCreateModal(null, { assetId: newForAssetId });
     } catch (error) {
-      content.replaceChildren(create('div', { className: 'empty-state', textContent: `No se pudieron cargar las obligaciones: ${error.message}` }));
+      if (!isCurrent()) return;
+      if (drawResults) showToast(error.message, 'error');
+      else content.replaceChildren(create('div', { className: 'empty-state', textContent: `No se pudieron cargar las obligaciones: ${error.message}` }));
     }
   },
 
@@ -77,7 +81,7 @@ const ObligationsPage = {
     const upcomingAlerts = this.alerts.length - overdueAlerts;
     if (this.alerts.length) content.appendChild(create('div', { className: 'card obligation-alert-summary', dataset: { tone: overdueAlerts ? 'overdue' : 'upcoming' }, textContent: `Avisos: ${overdueAlerts} vencidas · ${upcomingAlerts} próximas a vencer` }));
 
-    const form = create('form', { className: 'card filter-form', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '16px', alignItems: 'end' } });
+    const form = create('form', { className: 'card filter-form', dataset: { filterPage: 'obligations' }, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '16px', alignItems: 'end' } });
     const asset = this.filterSelect('Bien', [['', 'Todos los bienes'], ...this.assets.map(item => [item.id, item.name])], filters.assetId || '');
     const provider = this.filterSelect('Proveedor', [['', 'Todos los proveedores'], ...this.owners.filter(item => (item.roles || []).includes('provider')).map(item => [item.id, item.name])], filters.providerEntityId || '');
     const status = this.filterSelect('Estado', [['', 'Todos'], ['pending', 'Pendientes'], ['partial', 'Parciales'], ['paid', 'Pagadas'], ['resolved', 'Resueltas por inquilino'], ['overdue', 'Vencidas']], filters.status || '');
@@ -86,13 +90,16 @@ const ObligationsPage = {
     const to = this.filterInput('Hasta (dd-mm-aaaa)', filters.to || '', 'date');
     [['Bien', asset], ['Proveedor', provider], ['Estado', status], ['Tipo', type], ['Desde', from], ['Hasta', to]]
       .forEach(([label, field]) => form.appendChild(labeledField(label, field)));
-    form.append(create('button', { className: 'btn btn-secondary', type: 'submit', textContent: 'Filtrar' }), create('button', { className: 'btn btn-ghost', type: 'button', textContent: 'Limpiar', onClick: () => this.render() }));
-    on(form, 'submit', event => {
-      event.preventDefault();
-      this.render({ assetId: asset.value, providerEntityId: provider.value, status: status.value, type: type.value, from: from.value, to: to.value });
+    const results = create('div');
+    bindSelectFilters(form, { assetId: asset, providerEntityId: provider, status, type, from, to }, next => {
+      this.render(next, null, null, () => this.renderResults(results, next));
     });
-    content.appendChild(form);
+    content.append(form, results);
+    this.renderResults(results, filters);
+  },
 
+  renderResults(content, filters) {
+    content.replaceChildren();
     const visibleItems = this.items.filter(item => item.status !== 'cancelled');
     if (!visibleItems.length) {
       content.appendChild(create('div', { className: 'empty-state', innerHTML: '<div class="empty-state-icon">📅</div><p class="empty-state-text">No hay obligaciones que coincidan con la búsqueda</p>' }));
@@ -393,10 +400,11 @@ const ObligationsPage = {
         if (existing) await API.obligations.update(existing.id, data);
         else await API.obligations.create(data);
         Modal.hide();
-        await this.render();
+        if (options.onDone) await options.onDone();
+        else await this.render();
       } catch (error) { alert(error.message); }
     });
-    (stacked ? Modal.push : Modal.show).call(Modal, existing ? 'Editar obligación' : 'Nueva obligación', form);
+    (stacked || options.onDone ? Modal.push : Modal.show).call(Modal, existing ? 'Editar obligación' : 'Nueva obligación', form);
   },
 
   // "Editar vencimiento": the real amount of one due date, its notes and whether the change also applies to the
@@ -445,7 +453,7 @@ const ObligationsPage = {
     return fromContract.length ? fromContract : allTenants;
   },
 
-  async showResolveModal(obligation, occurrence) {
+  async showResolveModal(obligation, occurrence, onDone = () => this.refresh()) {
     const tenants = await this.resolveTenants(obligation);
     if (!tenants.length) { alert('Primero registrá un inquilino en Entidades.'); return; }
     const form = create('form', { style: { display: 'grid', gap: '10px', maxHeight: '70vh', overflowY: 'auto' } });
@@ -489,10 +497,10 @@ const ObligationsPage = {
           tenantEntityId: tenant.value, period: period.value, amount: MoneyInput.value(amount), resolvedAt: resolvedAt.value, documentIds, notes: notes.value.trim()
         });
         Modal.hide();
-        await this.refresh();
+        await onDone();
       } catch (error) { alert(error.message); }
     });
-    Modal.show('Resolver obligación pagada por el inquilino', form);
+    Modal.push('Resolver obligación pagada por el inquilino', form);
   },
 
   async voidResolution(obligation, occurrence) {
@@ -565,13 +573,13 @@ const ObligationsPage = {
     return null;
   },
 
-  async pay(obligation, occurrence) {
+  async pay(obligation, occurrence, onDone = () => this.refresh()) {
     let context;
     try { context = await API.obligations.paymentContext(obligation.id, occurrence.id); } catch (error) { alert(error.message); return; }
     const form = create('form', { style: { display: 'grid', gap: '10px', maxHeight: '70vh', overflowY: 'auto' } });
     if (context.blocked) {
       form.appendChild(create('p', { className: 'text-muted', textContent: context.blockedReason || 'No se puede registrar el pago' }));
-      Modal.show('Registrar pago', form);
+      Modal.push('Registrar pago', form);
       return;
     }
     const remaining = occurrence.remainingAmount ?? occurrence.actualDueAmount;
@@ -625,9 +633,9 @@ const ObligationsPage = {
         try { await this.uploadReceipt(occurrence, receipt, result.transaction?.id || null); }
         catch (error) { showToast(`El pago se registró, pero no se pudo adjuntar el comprobante: ${error.message}. Usá "Adjuntar comprobante" en la fila.`, 'error'); break; }
       }
-      await this.refresh();
+      await onDone();
     });
-    Modal.show('Registrar pago', form);
+    Modal.push('Registrar pago', form);
   },
 
   // Soft delete: the obligation is cancelled (payment history stays) and disappears from the list.

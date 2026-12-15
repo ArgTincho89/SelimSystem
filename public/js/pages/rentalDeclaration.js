@@ -198,6 +198,6 @@ const RentalDeclarationModal = {
       API.obligations.releasePending(pendingToken).catch(() => {});
       showToast('La declaración no se guardó: las obligaciones creadas quedan a cargo del propietario');
     };
-    Modal.show(readOnly ? 'Ver declaración de alquiler' : 'Declaración de alquiler', body, { footer, onClose });
+    (options.stacked ? Modal.push : Modal.show).call(Modal, readOnly ? 'Ver declaración de alquiler' : 'Declaración de alquiler', body, { footer, onClose });
   }
 };

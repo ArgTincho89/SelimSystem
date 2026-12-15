@@ -8,8 +8,11 @@ const Modal = {
   layers: [],
 
   show(title, content, options = {}) {
+    const focus = this.layers.length ? this.previousFocus : document.activeElement;
+    const restoreScroll = this.pageScroll || captureScroll(focus === document.body ? $('#page-content') : focus);
     this.discard();
-    this.previousFocus = document.activeElement;
+    this.previousFocus = focus;
+    this.pageScroll = restoreScroll;
     this.open(title, content, options);
   },
 
@@ -128,7 +131,10 @@ const Modal = {
         first.focus();
       }
     });
-    this.layers.push({ overlay, onClose: options.onClose || null, returnFocus: depth ? document.activeElement : null });
+    this.layers.push({
+      overlay, onClose: options.onClose || null, returnFocus: depth ? document.activeElement : null,
+      restoreScroll: depth ? captureScroll(document.activeElement) : null
+    });
     root.appendChild(overlay);
     const firstFocusable = $('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', modal);
     (firstFocusable || modal).focus();
@@ -140,12 +146,15 @@ const Modal = {
     if (layer) layer.overlay.remove();
     if (layer && layer.onClose) { try { layer.onClose(); } catch { /* a close hook never blocks closing */ } }
     if (this.layers.length) {
-      if (layer?.returnFocus?.isConnected) layer.returnFocus.focus();
+      if (layer?.returnFocus?.isConnected) layer.returnFocus.focus({ preventScroll: true });
+      layer?.restoreScroll?.();
       return;
     }
     clearElement($('#modal-root'));
-    if (this.previousFocus?.isConnected) this.previousFocus.focus();
+    if (this.previousFocus?.isConnected) this.previousFocus.focus({ preventScroll: true });
+    this.pageScroll?.();
     this.previousFocus = null;
+    this.pageScroll = null;
   },
 
   // Drops every open dialog (running their close hooks), without restoring focus.
@@ -153,5 +162,7 @@ const Modal = {
     const layers = this.layers.splice(0);
     clearElement($('#modal-root'));
     layers.reverse().forEach(layer => { if (layer.onClose) { try { layer.onClose(); } catch { /* ignore */ } } });
+    this.previousFocus = null;
+    this.pageScroll = null;
   }
 };

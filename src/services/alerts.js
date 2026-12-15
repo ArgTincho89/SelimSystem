@@ -182,12 +182,8 @@ function build(db, userId, today, filters) {
     const tenant = tenantIds[0] || null;
     if (alert.type === 'rent_due') {
       const overdue = alert.status === 'overdue';
-      alert.title = `Alquiler de ${monthName(alert.period)}${asset ? ` · ${asset}` : ''}`;
-      const open = (alert.parts || []).filter(part => part.remainingAmount > 0);
-      const split = (alert.parts || []).length > 1
-        ? `Importe pendiente: ${(alert.totals || []).filter(item => item.remainingAmount > 0).map(item => money(item.remainingAmount, item.currencyCode)).join(' + ')} (${open.map(part => `${RENT_MODALITY[part.modality] || 'Alquiler'} ${money(part.remainingAmount, part.currencyCode)}`).join(', ')}).`
-        : `Importe esperado: ${money(alert.amount, alert.currencyCode)}.`;
-      alert.message = `Falta cobrar el alquiler de ${monthName(alert.period)}${asset ? ` del ${asset}` : ''}. ${split} ${overdue ? `Venció el ${formatDisplayDate(alert.date)}.` : countdown(daysAway)}`;
+      alert.title = `Alquiler de ${monthName(alert.period)}${asset ? ` · ${asset}` : ''} (${RENT_MODALITY[alert.modality] || 'Alquiler'})`;
+      alert.message = `Importe pendiente: ${money(alert.amount, alert.currencyCode)}. ${overdue ? `Venció el ${formatDisplayDate(alert.date)}.` : countdown(daysAway)}`;
     } else if (alert.type === 'contract_expiry') {
       alert.title = `Vence el contrato${asset ? ` · ${asset}` : ''}`;
       alert.message = `El contrato de alquiler${asset ? ` del ${asset}` : ''} vence el ${formatDisplayDate(alert.date)}. ${countdown(daysAway)}`;

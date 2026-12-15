@@ -1,5 +1,10 @@
 # Changelog
 
+## [Sin publicar]
+
+- Los filtros se aplican al cambiar los campos y se conservan al cerrar una acción, junto con la posición de la lista.
+- Cada modalidad de un alquiler tiene su propio aviso de cobro pendiente. Podés elegir qué modalidades cobrar juntas y cuáles dejar pendientes.
+
 ## [1.26.0] - 2026-12-09
 
 ### Changed

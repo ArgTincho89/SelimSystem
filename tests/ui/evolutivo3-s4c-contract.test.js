@@ -7,10 +7,9 @@ const monthDialog = () => {
 };
 
 describe('Evolutivo 3 S4c month-level rent UI contract', () => {
-  it('Avisos collects the whole declaration month', () => {
+  it('Avisos opens the month dialog with the alert contract selected', () => {
     const alerts = read('js/pages/alerts.js');
-    expect(alerts).toContain('showRentMonthModal(alert.assetId, alert.monthKey');
-    expect(alerts).not.toContain('{ single: true }');
+    expect(alerts).toContain('showRentMonthModal(alert.assetId, alert.monthKey, () => this.reload(), alert.contractId)');
   });
   // Rental batch: each modality now has its own date, payment method and destination account.
   it('the month dialog has one MoneyInput + A/B line per modality with its own date, method and account', () => {
@@ -25,7 +24,7 @@ describe('Evolutivo 3 S4c month-level rent UI contract', () => {
     expect(dialog).toContain('incluido');
     expect(dialog).toContain('kind.value === \'A\' && part.ivaPercent > 0');
   });
-  it('sends every modality in one grouped request with one idempotency key per dialog', () => {
+  it('sends the selected modalities together with one idempotency key per dialog', () => {
     const dialog = monthDialog();
     expect(dialog).toContain('const idempotencyKey = crypto.randomUUID');
     expect(dialog).toContain('API.rentals.collectMonth({ idempotencyKey, lines: payload })');

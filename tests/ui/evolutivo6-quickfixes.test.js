@@ -23,7 +23,7 @@ describe('Evolutivo 6 quick fixes UI contract', () => {
       ObligationsPage.owners = owners;
       return { ObligationsPage, API, Modal };
     };
-    const tenantSelect = Modal => Modal.show.mock.calls[0][1].findAll(item => item.tagName === 'SELECT')[0];
+    const tenantSelect = Modal => Modal.push.mock.calls[0][1].findAll(item => item.tagName === 'SELECT')[0];
     const tenantOptions = Modal => tenantSelect(Modal).children.map(option => option.textContent);
 
     it('lists only the tenants of the obligation contract and preselects the first', async () => {

@@ -3,6 +3,7 @@ const AssetsPage = {
   owners: [],
   rentalAlerts: [],
   kinds: [],
+  filters: {},
 
   async loadKinds() {
     try {
@@ -13,19 +14,27 @@ const AssetsPage = {
     return this.kinds;
   },
 
-  async render(filters = {}) {
+  async render(filters = this.filters, drawResults = null) {
+    this.filters = filters;
+    const isCurrent = latestPageRequest(this);
     const content = $('#page-content');
     $('#navbar').style.display = '';
     content.style.paddingBottom = '';
-    content.innerHTML = '<div class="loading">Cargando bienes...</div>';
+    if (!content.querySelector('[data-filter-page="assets"]')) content.innerHTML = '<div class="loading">Cargando bienes...</div>';
     try {
-      const [assets, owners, rentalAlerts] = await Promise.all([API.assets.list(filters), API.owners.list(), API.rentals.alerts(), this.loadKinds()]);
+      const lookups = drawResults ? null : Promise.all([API.owners.list(), API.rentals.alerts(), this.loadKinds()]);
+      const [assets, related] = await Promise.all([API.assets.list(filters), lookups]);
+      if (!isCurrent()) return;
       this.assets = assets;
-      this.owners = owners;
-      this.rentalAlerts = rentalAlerts;
-      this.renderContent(content, filters);
+      if (related) [this.owners, this.rentalAlerts] = related;
+      const restoreScroll = captureScroll(content);
+      if (drawResults) drawResults();
+      else this.renderContent(content, filters);
+      restoreScroll();
     } catch (error) {
-      content.replaceChildren(create('div', { className: 'empty-state', textContent: `No se pudieron cargar los bienes: ${error.message}` }));
+      if (!isCurrent()) return;
+      if (drawResults) showToast(error.message, 'error');
+      else content.replaceChildren(create('div', { className: 'empty-state', textContent: `No se pudieron cargar los bienes: ${error.message}` }));
     }
   },
 
@@ -38,11 +47,11 @@ const AssetsPage = {
     content.appendChild(header);
     if (this.rentalAlerts.length) {
       const reminders = create('section', { className: 'card', style: { marginBottom: '12px' } }, [create('h3', { textContent: 'Avisos de alquiler' })]);
-      this.rentalAlerts.forEach(alert => reminders.appendChild(create('button', { className: 'btn btn-ghost btn-sm', type: 'button', style: { display: 'block', textAlign: 'left', width: '100%' }, textContent: alert.type === 'rent_due' ? `${formatDate(alert.date)} · Alquiler pendiente de ${alert.assetName}: ${alert.amount} ${alert.currencyCode}` : `${formatDate(alert.date)} · Vence el contrato de ${alert.assetName}`, onClick: () => this.showDetails(alert.assetId) })));
+      this.rentalAlerts.forEach(alert => reminders.appendChild(create('button', { className: 'btn btn-ghost btn-sm', type: 'button', style: { display: 'block', textAlign: 'left', width: '100%' }, textContent: alert.type === 'rent_due' ? `${formatDate(alert.date)} · Alquiler pendiente de ${alert.assetName} (${modalityLabel(alert.modality)}): ${alert.amount} ${alert.currencyCode}` : `${formatDate(alert.date)} · Vence el contrato de ${alert.assetName}`, onClick: () => this.showDetails(alert.assetId) })));
       content.appendChild(reminders);
     }
 
-    const form = create('form', { className: 'card filter-form', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '16px', alignItems: 'end' } });
+    const form = create('form', { className: 'card filter-form', dataset: { filterPage: 'assets' }, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '16px', alignItems: 'end' } });
     const type = this.filterSelect('Tipo de bien', [['', 'Todos'], ['movable', 'Mueble'], ['immovable', 'Inmueble']], filters.type || '');
     // "Tipo de inmueble" only appears once "Inmueble" is chosen; options are the property kinds already defined.
     const propertyKind = this.filterSelect('Tipo de inmueble', [['', 'Todos'], ...this.propertyKindOptions()], filters.propertyKind || '');
@@ -58,14 +67,17 @@ const AssetsPage = {
     syncPropertyKind();
     [labeledField('Tipo de bien', type), propertyKindField, labeledField('Titular legal', owner), labeledField('Estado', condition)]
       .forEach(field => form.appendChild(field));
-    form.appendChild(create('button', { className: 'btn btn-secondary', type: 'submit', textContent: 'Filtrar' }));
-    form.appendChild(create('button', { className: 'btn btn-ghost', type: 'button', textContent: 'Limpiar', onClick: () => this.render() }));
-    on(form, 'submit', event => {
-      event.preventDefault();
-      this.render({ type: type.value, propertyKind: type.value === 'immovable' ? propertyKind.value : '', ownerId: owner.value, condition: condition.value });
+    const results = create('div');
+    bindSelectFilters(form, { type, propertyKind, ownerId: owner, condition }, next => {
+      syncPropertyKind();
+      this.render(next, () => this.renderResults(results));
     });
-    content.appendChild(form);
+    content.append(form, results);
+    this.renderResults(results);
+  },
 
+  renderResults(content) {
+    content.replaceChildren();
     if (!this.assets.length) {
       content.appendChild(create('div', { className: 'empty-state', innerHTML: '<div class="empty-state-icon">🏠</div><p class="empty-state-text">No hay bienes que coincidan con la búsqueda</p>' }));
       return;
@@ -545,26 +557,27 @@ const AssetsPage = {
 
   // Ficha of an asset: a summary (header, data, obligations, rental card, documents and notes, economics),
   // not the whole financial and contractual management. Rental details live in the rental modal.
-  async showDetails(id) {
+  async showDetails(id, current = null, state = { records: {}, economics: {} }) {
     try {
       const [asset, obligationItems, owners] = await Promise.all([API.assets.get(id), API.obligations.list({ assetId: id }), API.owners.list()]);
       this.owners = owners;
       const body = create('div', { className: 'asset-ficha', style: { display: 'grid', gap: '14px' } });
-      body.appendChild(this.renderFichaHeader(asset));
+      const reload = () => this.showDetails(id, current || body, state);
+      body.appendChild(this.renderFichaHeader(asset, reload));
       body.appendChild(this.renderDataBlock(asset));
-      body.appendChild(this.renderObligationsList(asset, obligationItems, owners));
-      if (asset.type === 'immovable') await this.renderRentalCard(asset, body);
+      body.appendChild(this.renderObligationsList(asset, obligationItems, owners, reload));
+      if (asset.type === 'immovable') await this.renderRentalCard(asset, body, reload);
       const records = create('section', { className: 'card', dataset: { fichaBlock: 'documents-notes' }, style: { padding: '12px' } }, [create('h3', { textContent: 'Documentos y notas del bien' })]);
-      await WealthRecords.renderPanel(records, 'asset', id);
+      await WealthRecords.renderPanel(records, 'asset', id, state.records);
       body.appendChild(records);
       const economics = create('section', { className: 'card', dataset: { fichaBlock: 'economics' }, style: { padding: '12px' } }, [create('h3', { textContent: 'Economía del bien' })]);
       await this.renderAssetFile(asset, economics);
-      await this.renderEconomicAnalysis(asset, economics);
+      await this.renderEconomicAnalysis(asset, economics, state.economics);
       this.renderMonthlyView(asset, economics);
       body.appendChild(economics);
       // Re-homed from the rental modal: still reachable from the ficha.
       const extra = create('section', { className: 'card', dataset: { fichaBlock: 'recoveries' }, style: { padding: '12px' } });
-      await this.renderRecoveries(asset, extra);
+      await this.renderRecoveries(asset, extra, reload);
       body.appendChild(extra);
       const history = create('section', { className: 'card', dataset: { fichaBlock: 'history' }, style: { padding: '12px' } });
       history.appendChild(create('h4', { textContent: 'Historial de titularidad' }));
@@ -577,13 +590,20 @@ const AssetsPage = {
       history.appendChild(create('h4', { textContent: 'Historial de estados', style: { marginTop: '14px' } }));
       (asset.statusHistory || []).slice().reverse().forEach(event => history.appendChild(create('p', { textContent: `${statusLabel(event.status)} · ${formatDate(event.changedAt)}${event.notes ? ` · ${event.notes}` : ''}` })));
       body.appendChild(history);
+      if (current) {
+        if (current.isConnected === false) return;
+        const restoreScroll = captureScroll(current);
+        current.replaceChildren(...body.childNodes);
+        restoreScroll();
+        return;
+      }
       const footer = create('div', {}, [create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Cerrar', onClick: () => Modal.hide() })]);
       Modal.show(asset.name, body, { footer, width: '1000px' });
     } catch (error) { showToast(error.message, 'error'); }
   },
 
   // Header: name, type, location, status, current holders with percentages and the main actions.
-  renderFichaHeader(asset) {
+  renderFichaHeader(asset, reload) {
     const current = (asset.ownerships || []).filter(record => !record.endDate);
     const holders = current.map(record => `${record.owner?.name || 'Titular'}${record.percentage != null ? ` ${record.percentage}%` : ''}`).join(', ');
     const location = asset.location || [asset.address, asset.locality, asset.province, asset.country].filter(Boolean).join(', ');
@@ -593,7 +613,7 @@ const AssetsPage = {
       create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Ver historial', onClick: () => this.showHistory(asset.id) }),
       create('button', { className: 'btn btn-danger btn-sm', type: 'button', textContent: 'Eliminar', dataset: { assetDelete: 'true' }, onClick: () => this.confirmDelete(asset) })
     ]);
-    if (asset.type === 'immovable') actions.appendChild(this.rentalAccessButton(asset, { onDone: () => this.showDetails(asset.id) }));
+    if (asset.type === 'immovable') actions.appendChild(this.rentalAccessButton(asset, { onDone: reload, stacked: true }));
     return create('header', { className: 'ficha-header', dataset: { fichaBlock: 'header' }, style: { display: 'grid', gap: '6px' } }, [
       create('h3', { textContent: asset.name, style: { margin: '0' } }),
       create('div', { className: 'text-muted', textContent: [asset.type === 'immovable' ? 'Inmueble' : 'Mueble', location, state, `Estado: ${statusLabel(asset.status || 'active')}`].filter(Boolean).join(' · ') }),
@@ -607,8 +627,8 @@ const AssetsPage = {
   rentalAccessButton(asset, options = {}) {
     const declarationId = asset.activeDeclarationId || asset.declaration?.id || null;
     const active = asset.activeDeclarationId !== undefined ? Boolean(asset.activeDeclarationId) : Boolean(asset.declaration && asset.declaration.status !== 'ended');
-    if (active) return create('button', { className: 'btn btn-primary btn-sm', type: 'button', textContent: 'Ver alquiler', dataset: { viewRental: asset.id }, onClick: () => this.openRental(asset.id, declarationId) });
-    return create('button', { className: 'btn btn-primary btn-sm', type: 'button', textContent: 'Declarar alquiler', dataset: { declareRental: asset.id }, onClick: () => this.openDeclaration(asset.id, { onDone: options.onDone || (() => this.render()) }) });
+    if (active) return create('button', { className: 'btn btn-primary btn-sm', type: 'button', textContent: 'Ver alquiler', dataset: { viewRental: asset.id }, onClick: () => this.openRental(asset.id, declarationId, { stacked: options.stacked, onClose: options.stacked ? options.onDone : undefined }) });
+    return create('button', { className: 'btn btn-primary btn-sm', type: 'button', textContent: 'Declarar alquiler', dataset: { declareRental: asset.id }, onClick: () => this.openDeclaration(asset.id, { stacked: options.stacked, onDone: options.onDone || (() => this.render()) }) });
   },
 
   // Opens the rental of the asset on its Resumen tab: the rental modal owns the whole rental experience.
@@ -634,12 +654,11 @@ const AssetsPage = {
   },
 
   // Compact obligations list with the actions valid for each responsibility.
-  renderObligationsList(asset, items, owners) {
+  renderObligationsList(asset, items, owners, reload) {
     const section = create('section', { className: 'card', dataset: { fichaBlock: 'obligations' }, style: { padding: '12px' } }, [create('h3', { textContent: 'Obligaciones del bien' })]);
     const active = (items || []).filter(item => item.status !== 'cancelled');
     if (!active.length) section.appendChild(create('p', { className: 'text-muted', textContent: 'Este bien todavía no tiene obligaciones. Usá "Agregar obligación" para cargar la primera.' }));
     const providers = new Map((owners || []).map(owner => [owner.id, owner.name]));
-    const reload = () => this.showDetails(asset.id);
     active.forEach(item => {
       const tenantSide = item.responsibilityType === 'tenant';
       const next = item.nextDue || null;
@@ -670,16 +689,14 @@ const AssetsPage = {
   async payFromFicha(obligation, occurrence, reload) {
     try {
       await ObligationsPage.loadLookups();
-      ObligationsPage.onChange = reload;
-      await ObligationsPage.pay(obligation, occurrence);
+      await ObligationsPage.pay(obligation, occurrence, reload);
     } catch (error) { showToast(error.message, 'error'); }
   },
 
   async resolveFromFicha(obligation, occurrence, reload) {
     try {
       await ObligationsPage.loadLookups();
-      ObligationsPage.onChange = reload;
-      await ObligationsPage.showResolveModal(obligation, occurrence);
+      await ObligationsPage.showResolveModal(obligation, occurrence, reload);
     } catch (error) { showToast(error.message, 'error'); }
   },
 
@@ -687,8 +704,7 @@ const AssetsPage = {
     try {
       await ObligationsPage.loadLookups();
       ObligationsPage.assets = await API.assets.list();
-      ObligationsPage.onChange = reload;
-      await ObligationsPage.showCreateModal(obligation);
+      await ObligationsPage.showCreateModal(obligation, {}, { onDone: reload });
     } catch (error) { showToast(error.message, 'error'); }
   },
 
@@ -723,14 +739,14 @@ const AssetsPage = {
 
   // Rental section of the ficha: an empty state with "Declarar alquiler", or the summary card with
   // "Ver alquiler" (the declare action stays disabled while a rental is in force). Plus the rental history.
-  async renderRentalCard(asset, container) {
+  async renderRentalCard(asset, container, reload) {
     const section = create('section', { className: 'card', dataset: { fichaBlock: 'rental' }, style: { padding: '12px', display: 'grid', gap: '6px' } }, [create('h3', { textContent: 'Alquiler' })]);
     container.appendChild(section);
     const money = list => list.map(item => formatearMonedaConCodigo(item.amount, item.currencyCode)).join(' + ') || '—';
     if (!asset.activeDeclarationId && !asset.declaration) {
       section.append(
         Feedback.empty({ message: Feedback.MESSAGES.noActiveRental }),
-        this.rentalAccessButton(asset, { onDone: () => this.showDetails(asset.id) })
+        this.rentalAccessButton(asset, { onDone: reload, stacked: true })
       );
     } else {
       const declarationId = asset.activeDeclarationId || asset.declaration.id;
@@ -747,7 +763,7 @@ const AssetsPage = {
         line('Próximo cobro', summary.nextCollection || 'Sin cobros próximos');
         line('Total pendiente de cobro', money(summary.pendingTotals));
         section.appendChild(create('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '6px' } }, [
-          this.rentalAccessButton(asset),
+          this.rentalAccessButton(asset, { onDone: reload, stacked: true }),
           create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Declarar alquiler', disabled: true, 'aria-describedby': 'declare-blocked-hint' }),
           create('small', { id: 'declare-blocked-hint', className: 'text-muted', textContent: 'Finalizá el alquiler vigente antes de declarar uno nuevo' })
         ]));
@@ -761,7 +777,7 @@ const AssetsPage = {
     return RentalModal.showHistory(asset);
   },
 
-  async renderRecoveries(asset, container) {
+  async renderRecoveries(asset, container, reload) {
     const section = create('section', { style: { borderTop: '1px solid var(--border-color)', marginTop: '16px', paddingTop: '12px' } });
     section.appendChild(create('h4', { textContent: 'Gastos recuperables e importes pendientes' }));
     const rows = create('div', { style: { display: 'grid', gap: '8px' } });
@@ -794,7 +810,7 @@ const AssetsPage = {
             const account = this.select(accountTreeOptions(available).map(({ account: item, label }) => [item.id, label]));
             form.append(create('label', {}, [create('span', { textContent: `Importe recibido (pendiente: ${claim.outstandingAmount} ${claim.currencyCode})` }), amount]));
             form.append(create('label', {}, [create('span', { textContent: 'Cuenta de ingreso' }), account]));
-            Modal.show('Registrar reintegro', form, { footer: create('div', {}, [create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Guardar ingreso', onClick: async () => {
+            Modal.push('Registrar reintegro', form, { footer: create('div', {}, [create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Guardar ingreso', onClick: async () => {
               if (!MoneyInput.validate(amount)) return;
               try {
                 await API.finance.collectClaim(claim.id, {
@@ -802,7 +818,7 @@ const AssetsPage = {
                   idempotencyKey: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}-recovery`
                 });
                 Modal.hide();
-                await this.showDetails(asset.id);
+                await reload();
               } catch (error) { showToast(error.message, 'error'); }
             } } )]) });
           } catch (error) { showToast(error.message, 'error'); }
@@ -833,13 +849,13 @@ const AssetsPage = {
         form.append(create('label', {}, [create('span', { textContent: 'Contrato de alquiler (opcional)' }), contract]));
         form.append(create('label', {}, [create('span', { textContent: 'Inquilino responsable (opcional)' }), tenant]));
         form.append(create('label', {}, [create('span', { textContent: 'Importe recuperable' }), amount]));
-        Modal.show('Registrar gasto recuperable', form, { footer: create('div', {}, [
+        Modal.push('Registrar gasto recuperable', form, { footer: create('div', {}, [
           create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Guardar reclamo', onClick: async () => {
             if (!MoneyInput.validate(amount)) return;
             try {
               await API.finance.createClaim({ transactionId: expense.value, assetId: asset.id, contractId: contract.value || null, tenantEntityId: tenant.value || null, amount: MoneyInput.value(amount) ?? NaN });
               Modal.hide();
-              await this.showDetails(asset.id);
+              await reload();
             } catch (error) { showToast(error.message, 'error'); }
           } })
         ]) });
@@ -847,7 +863,7 @@ const AssetsPage = {
     });
   },
 
-  async renderEconomicAnalysis(asset, container) {
+  async renderEconomicAnalysis(asset, container, state = {}) {
     const section = create('section', { style: { borderTop: '1px solid var(--border-color)', marginTop: '16px', paddingTop: '12px' } });
     section.appendChild(create('h4', { textContent: 'Análisis económico del bien' }));
     section.appendChild(create('p', { className: 'text-muted', textContent: 'Solo incluye movimientos reales contabilizados y atribuidos a este bien. Los importes pendientes se muestran aparte; no se convierten monedas.' }));
@@ -858,13 +874,14 @@ const AssetsPage = {
       ['month', 'Mes seleccionado'],
       ['year', 'Año seleccionado'],
       ['custom', 'Rango personalizado']
-    ]);
+    ], state.period || 'acquisition');
     mode.setAttribute('aria-label', 'Período del análisis económico');
-    const today = new Date();
-    const month = create('input', { className: 'form-control', type: 'month', value: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`, 'aria-label': 'Mes' });
-    const year = create('input', { className: 'form-control', type: 'number', min: '1900', max: '9999', value: String(today.getFullYear()), 'aria-label': 'Año' });
-    const from = create('input', { className: 'form-control', type: 'date', 'aria-label': 'Desde' });
-    const to = create('input', { className: 'form-control', type: 'date', value: today.toISOString().slice(0, 10), 'aria-label': 'Hasta' });
+    const today = getToday();
+    const defaults = { period: 'acquisition', month: today.slice(0, 7), year: today.slice(0, 4), from: '', to: today };
+    const month = create('input', { className: 'form-control', type: 'month', value: state.month ?? defaults.month, 'aria-label': 'Mes' });
+    const year = create('input', { className: 'form-control', type: 'number', min: '1900', max: '9999', value: state.year ?? defaults.year, 'aria-label': 'Año' });
+    const from = create('input', { className: 'form-control', type: 'date', value: state.from ?? defaults.from, 'aria-label': 'Desde' });
+    const to = create('input', { className: 'form-control', type: 'date', value: state.to ?? defaults.to, 'aria-label': 'Hasta' });
     const monthLabel = create('label', { textContent: 'Mes' }, [month]);
     const yearLabel = create('label', { textContent: 'Año' }, [year]);
     const fromLabel = create('label', { textContent: 'Desde' }, [from]);
@@ -881,22 +898,43 @@ const AssetsPage = {
       fromLabel.style.display = mode.value === 'custom' ? '' : 'none';
       toLabel.style.display = mode.value === 'custom' ? '' : 'none';
     };
-    mode.addEventListener('change', updateControls);
-    updateControls();
+    const fields = { period: mode, month, year, from, to };
+    let requestId = 0;
     const load = async () => {
+      const request = ++requestId;
+      Object.entries(fields).forEach(([key, field]) => { state[key] = field.value; });
+      updateControls();
       const filters = { period: mode.value };
       if (mode.value === 'month') filters.month = month.value;
       if (mode.value === 'year') filters.year = year.value;
       if (mode.value === 'custom') { filters.from = from.value; filters.to = to.value; }
-      report.replaceChildren(create('small', { textContent: 'Cargando análisis económico...' }));
+      const incomplete = (filters.period === 'month' && !filters.month)
+        || (filters.period === 'year' && !/^\d{4}$/.test(filters.year))
+        || (filters.period === 'custom' && (!filters.from || !filters.to || filters.from > filters.to));
+      if (incomplete) {
+        report.replaceChildren(create('small', { role: 'status', textContent: 'Elegí un período válido para ver el análisis.' }));
+        return;
+      }
+      if (!report.firstChild) report.replaceChildren(create('small', { textContent: 'Cargando análisis económico...' }));
       try {
         const result = await API.assets.economics(asset.id, filters);
+        if (request !== requestId) return;
+        const restoreScroll = captureScroll(report);
         this.renderEconomicResult(report, result);
+        restoreScroll();
       } catch (error) {
+        if (request !== requestId) return;
         report.replaceChildren(create('small', { textContent: `No se pudo cargar el análisis económico: ${error.message}` }));
       }
     };
-    controls.appendChild(create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Actualizar período', onClick: load }));
+    Object.values(fields).forEach(field => on(field, 'change', load));
+    controls.appendChild(create('button', {
+      className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Limpiar',
+      onClick: () => {
+        Object.entries(fields).forEach(([key, field]) => { field.value = defaults[key]; });
+        return load();
+      }
+    }));
     await load();
   },
 
@@ -1033,8 +1071,8 @@ const AssetsPage = {
 
   // Opens the "Declaración de alquiler" modal for an asset (fetches the fresh asset with its declaration).
   // Collection dialogs live in rentalPeriods.js; these delegates keep the existing callers working.
-  showRentMonthModal(assetId, monthKey, onDone = null) {
-    return RentalPeriods.collectMonth(assetId, monthKey, onDone);
+  showRentMonthModal(assetId, monthKey, onDone = null, selectedContractId = null) {
+    return RentalPeriods.collectMonth(assetId, monthKey, onDone, selectedContractId);
   },
 
   showRentCollectionModal(asset, contract, selectedOccurrenceId = null, onDone = null) {

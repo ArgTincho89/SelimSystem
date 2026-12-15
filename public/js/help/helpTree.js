@@ -391,9 +391,9 @@ const HelpTree = (() => {
       id: 'tx-find-filter',
       title: 'Filtrar transacciones',
       steps: [
-        'En "Inicio" tocá "Filtrar" (o "Filtro").',
+        'En "Inicio" tocá "Filtro".',
         'Se abre "Filtrar transacciones". Elegí el tipo (Gasto, Ingreso, Reembolso o "Transferencia o conversión"), la cuenta, la categoría, la clasificación (Fijo / Variable), un texto, un rango de montos y de fechas.',
-        'Tocá "Aplicar". Mientras haya filtros, el botón dice "Filtrando".'
+        'Cada cambio actualiza las transacciones. Cerrá la ventana con la X o tocá "Limpiar" para quitar los filtros.'
       ]
     },
     {
@@ -402,7 +402,7 @@ const HelpTree = (() => {
       steps: [
         'En "Filtrar transacciones" primero elegí una "Cuenta": los montos se filtran en una sola moneda.',
         'Completá "Monto mínimo" y/o "Monto máximo".',
-        'Tocá "Aplicar".'
+        'La lista se actualiza al ingresar los montos.'
       ],
       tip: 'Si los campos de monto no se habilitan, falta elegir la cuenta ("Elegí una cuenta para filtrar importes de una sola moneda").'
     },
@@ -905,7 +905,7 @@ const HelpTree = (() => {
       title: 'Filtrar bienes',
       steps: [
         'En "Bienes" usá los filtros: "Tipo de bien" (Todos / Mueble / Inmueble), "Tipo de inmueble" (aparece al elegir Inmueble), "Titular legal" y "Estado" (Todos / Alquilado / No alquilado).',
-        'Tocá "Filtrar". Con "Limpiar" volvés a ver todos.'
+        'La lista se actualiza con cada cambio. Con "Limpiar" volvés a ver todos.'
       ],
       tip: 'Si ves "No hay bienes que coincidan con la búsqueda", tocá "Limpiar".'
     },
@@ -957,7 +957,7 @@ const HelpTree = (() => {
       title: 'Economía del bien',
       steps: [
         'En la "Ficha" buscá "Economía del bien": titulares vigentes, inquilino actual, alquiler cobrado este mes, costo de mantenimiento de los últimos 12 meses y pendientes.',
-        'En "Análisis económico del bien" elegí mes, año o "Rango personalizado" y tocá "Actualizar período".',
+        'En "Análisis económico del bien" elegí mes, año o un rango personalizado. El análisis se actualiza al completar el período.',
         'Solo cuenta movimientos reales; lo pendiente se muestra aparte ("Pendiente, fuera de resultados reales").'
       ],
       tip: 'Si un gasto no aparece en el análisis, atribuilo al bien desde "Atribución del movimiento" del formulario de transacción.'
@@ -1179,7 +1179,8 @@ const HelpTree = (() => {
       title: 'Registrar el cobro de un mes',
       steps: [
         'Entrá por "Avisos" > "Alquileres pendientes de cobro" > "Registrar cobro", o por "Ver alquiler" > pestaña "Períodos" > "Registrar cobro" en el mes.',
-        'Por cada modalidad pendiente revisá el "Importe" (precargado con el saldo), la "Clasificación", la "Fecha de cobro", el "Medio de cobro" y la "Cuenta de destino" (de la misma moneda).',
+        'Marcá las modalidades que te pagaron. Desde un aviso aparece marcada la modalidad de esa tarjeta. Podés marcar más o dejar otras pendientes.',
+        'Por cada modalidad marcada revisá el "Importe" (precargado con el saldo), la "Clasificación", la "Fecha de cobro", el "Medio de cobro" y la "Cuenta de destino" (de la misma moneda).',
         'Opcional: adjuntá el "Comprobante de pago (opcional)".',
         'Tocá "Registrar cobro". Cada línea entra como ingreso real en su cuenta.'
       ],
@@ -1696,7 +1697,7 @@ const HelpTree = (() => {
       title: 'Filtrar obligaciones',
       steps: [
         'En "Obligaciones" usá los filtros: "Bien", "Proveedor", "Estado" (Pendientes, Parciales, Pagadas, Resueltas por inquilino, Vencidas), "Tipo", "Desde (dd-mm-aaaa)" y "Hasta (dd-mm-aaaa)".',
-        'Tocá "Filtrar". Con "Limpiar" ves todo otra vez.'
+        'Los resultados se actualizan con cada cambio. Al cerrar un pago, se conservan los filtros y tu posición en la lista. Con "Limpiar" ves todo otra vez.'
       ],
       tip: 'Si ves "No hay obligaciones que coincidan con la búsqueda", tocá "Limpiar".'
     },
@@ -1794,7 +1795,7 @@ const HelpTree = (() => {
       title: 'Filtrar los avisos',
       steps: [
         'En "Avisos" elegí "Tipo de aviso", "Responsable" (titular o inquilino) y "Bien".',
-        'Tocá "Filtrar".'
+        'Los avisos se actualizan con cada cambio. Tocá "Limpiar" para quitar los filtros.'
       ]
     },
     {
@@ -1836,8 +1837,8 @@ const HelpTree = (() => {
       id: 'al-t-rent',
       title: 'Alquileres pendientes de cobro',
       steps: [
-        'Un mes de alquiler sin cobrar, vencido o dentro de los días de aviso (por defecto 5).',
-        'Tocá "Registrar cobro" para cobrar solo ese mes.',
+        'Vas a ver una tarjeta por cada modalidad pendiente de un mes de alquiler, vencida o dentro de los días de aviso (por defecto 5).',
+        'Tocá "Registrar cobro" para abrir ese mes con la modalidad de la tarjeta seleccionada.',
         'Con "Ver bien" vas a la ficha del inmueble.'
       ]
     },

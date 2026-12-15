@@ -7,7 +7,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../public', file),
 describe('Evolutivo 3 S3 asset form simplification UI contract', () => {
   const source = read('js/pages/assets.js');
   const modal = source.slice(source.indexOf('showAssetModal(asset = null'), source.indexOf('legacyLines(asset)'));
-  const details = source.slice(source.indexOf('async showDetails(id)'), source.indexOf('async showDetails(id)') + 4500);
+  const details = source.slice(source.indexOf('async showDetails('), source.indexOf('  renderFichaHeader('));
 
   it('has the cadastral text, construction date and live age text', () => {
     expect(modal).toContain("'Identificación catastral'");

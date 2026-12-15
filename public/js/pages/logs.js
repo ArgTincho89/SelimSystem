@@ -119,6 +119,7 @@ const LogsPage = {
     let requestId = 0;
     const paint = () => {
       const visible = this.filterItems(allItems, searchInput.value);
+      const restoreScroll = captureScroll(list);
       list.replaceChildren(...visible.map(item => this.renderRow(item, load)));
       if (!visible.length) {
         const filtered = searchInput.value.trim() || fromInput.value || toInput.value || activeFilters().assetId || activeFilters().ownerId || activeFilters().tenantId || activeFilters().categoryId;
@@ -127,13 +128,14 @@ const LogsPage = {
           textContent: filtered ? 'No hay acciones que coincidan con la búsqueda' : 'Todavía no hay acciones registradas'
         }));
       }
+      restoreScroll();
     };
     const load = async () => {
       const from = fromInput.value;
       const to = toInput.value;
-      if (from && to && from > to) return showToast('La fecha "Desde" no puede ser posterior a "Hasta"', 'error');
       const current = ++requestId;
-      list.replaceChildren(create('div', { className: 'loading', textContent: 'Cargando acciones...' }));
+      if (from && to && from > to) return showToast('La fecha "Desde" no puede ser posterior a "Hasta"', 'error');
+      if (!list.firstChild) list.replaceChildren(create('div', { className: 'loading', textContent: 'Cargando acciones...' }));
       try {
         const items = await this.loadAll(from, to, activeFilters());
         if (current !== requestId) return;
