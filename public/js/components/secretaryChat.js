@@ -36,7 +36,7 @@ const SecretaryChat = {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); }
     });
     document.body.appendChild(this.root);
-    this.addMessage('assistant', 'Hola. Te puedo guiar por SelimSystem. Por ahora, los cambios los hacés vos en la aplicación. Podés escribir o tocar el micrófono. OpenAI procesa los mensajes y transcribe el audio. Revisá el texto antes de enviarlo y evitá incluir contraseñas o números de cuenta.');
+    this.addMessage('assistant', 'Hola. Te puedo ayudar a dar de alta un inmueble y a orientarte en SelimSystem. Antes de guardar te muestro qué voy a hacer. Podés escribir o tocar el micrófono. OpenAI procesa los mensajes y el audio. Evitá incluir contraseñas o números de cuenta.');
     input.focus();
   },
 
@@ -44,6 +44,7 @@ const SecretaryChat = {
     if (!this.session) return;
     this.session.controller?.abort();
     this.releaseAudio(this.session.audio);
+    this.dock(false);
     this.root?.remove();
     this.root = null;
     this.session = null;
@@ -63,10 +64,84 @@ const SecretaryChat = {
     this.els.messages.scrollTop = this.els.messages.scrollHeight;
   },
 
+  dock(active) {
+    const stacked = window.matchMedia('(max-width: 1100px)').matches;
+    document.body.classList.toggle('help-docked', active && !stacked);
+    document.body.classList.toggle('help-docked-phone', active && stacked);
+    document.body.classList.toggle('secretary-docked', active && stacked);
+    this.root?.classList.toggle('help-sheet', active && stacked);
+    if (active && !stacked) document.documentElement.style.setProperty('--help-dock', `${this.root.offsetWidth}px`);
+  },
+
+  offerAsset(session, draft) {
+    if (typeof draft?.name !== 'string' || !draft.name.trim() || draft.name.length > 160) return;
+    session.draft = draft;
+    const open = create('button', {
+      className: 'btn btn-primary', type: 'button', textContent: 'Abrir Nuevo bien en Bienes',
+      onClick: async () => {
+        if (!this.current(session) || session.draft !== draft || session.action || session.busy) return;
+        const action = {};
+        session.action = action;
+        session.draft = null;
+        open.disabled = true;
+        this.syncControls();
+        const isActive = () => this.current(session) && session.action === action;
+        const onClose = () => {
+          if (!isActive()) return;
+          session.action = null;
+          this.dock(false);
+          this.syncControls();
+        };
+        try {
+          this.dock(true);
+          const navigation = AssistantDrive.go('/assets');
+          await navigation;
+          if (!isActive()) return;
+          if (!$('#page-content [data-filter-page="assets"]')) throw new Error('No pude abrir la pantalla de Bienes.');
+          AssetsPage.showAssetModal(null, {
+            secretary: {
+              name: draft.name, isActive, onClose,
+              onSaved: (result, details) => {
+                if (!this.current(session)) return;
+                this.addMessage('assistant', `Listo, creé «${result.name}» como ${details.propertyKind}. Titular: ${details.owner}. El bien quedó en Bienes sin alquiler ni movimientos registrados.`);
+                this.els.messages.appendChild(create('button', {
+                  className: 'btn btn-secondary', type: 'button', textContent: `Deshacer alta de «${result.name}»`,
+                  onClick: async () => {
+                    this.dock(true);
+                    try {
+                      await UndoDialog.open({
+                        type: 'asset.secretary-create', assetId: result.id,
+                        details: [['Inmueble', result.name]]
+                      }, { onDone: async () => {
+                        if (!this.current(session)) return;
+                        this.addMessage('assistant', `Deshice el alta de «${result.name}». Ya no figura en Bienes. ¿Qué necesitás hacer ahora?`);
+                        await AssistantDrive.refresh();
+                      } });
+                    } finally { if (this.current(session)) this.dock(false); }
+                  }
+                }));
+                this.els.messages.scrollTop = this.els.messages.scrollHeight;
+              }
+            }
+          });
+        } catch (error) {
+          if (isActive()) {
+            onClose();
+            session.draft = draft;
+            open.disabled = false;
+            this.addMessage('assistant', error.message);
+          }
+        }
+      }
+    });
+    this.els.messages.appendChild(open);
+    this.els.messages.scrollTop = this.els.messages.scrollHeight;
+  },
+
   syncControls() {
-    const { busy, audio } = this.session;
-    this.els.send.disabled = busy || Boolean(audio);
-    this.els.mic.disabled = busy || Boolean(audio && !audio.recorder);
+    const { busy, audio, action } = this.session;
+    this.els.send.disabled = busy || Boolean(audio || action);
+    this.els.mic.disabled = busy || Boolean(action || (audio && !audio.recorder));
     const recording = audio?.recorder?.state === 'recording';
     const label = recording ? 'Detener grabación' : 'Grabar audio';
     this.els.mic.innerHTML = recording ? this.STOP : this.MIC;
@@ -78,7 +153,8 @@ const SecretaryChat = {
   async send() {
     const session = this.session;
     const text = this.els.input.value.trim();
-    if (!text || session.busy || session.audio) return;
+    if (!text || session.busy || session.audio || session.action) return;
+    session.draft = null;
     const message = { role: 'user', content: text };
     const messages = [...session.messages.slice(-12), message];
     session.busy = true;
@@ -88,11 +164,12 @@ const SecretaryChat = {
     this.syncControls();
     try {
       session.controller = new AbortController();
-      const answer = await API.secretary.chat(messages, session.controller.signal);
+      const { text: answer, draft } = await API.secretary.chat(messages, session.controller.signal);
       if (!this.current(session)) return;
       session.messages = [...messages, { role: 'assistant', content: answer }];
       this.addMessage('user', text);
       this.addMessage('assistant', answer);
+      if (draft) this.offerAsset(session, draft);
       this.els.status.textContent = '';
     } catch (error) {
       if (!this.current(session)) return;
@@ -117,7 +194,7 @@ const SecretaryChat = {
 
   async toggleRecording() {
     const session = this.session;
-    if (session.busy) return;
+    if (session.busy || session.action) return;
     if (session.audio?.recorder?.state === 'recording') {
       this.releaseAudio(session.audio);
       this.syncControls();

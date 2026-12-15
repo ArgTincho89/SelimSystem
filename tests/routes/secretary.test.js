@@ -6,7 +6,7 @@ const { setupTestDb, cleanupTestDb, createTestUser } = require('../helpers/setup
 describe('Secretario virtual', () => {
   const keys = ['OPENAI_API_KEY', 'SECRETARY_USER_IDS'];
   const original = Object.fromEntries(keys.map(key => [key, process.env[key]]));
-  let allowed, denied, fetchMock;
+  let allowed, denied, fetchMock, userId;
   const chat = { messages: [{ role: 'user', content: '¿Dónde veo qué tengo que pagar?' }] };
 
   beforeAll(async () => {
@@ -17,6 +17,7 @@ describe('Secretario virtual', () => {
     allowed = request.agent(app);
     denied = request.agent(app);
     const user = app.locals.db.findUserByName('Secretary fixture');
+    userId = user.id;
     process.env.SECRETARY_USER_IDS = user.id;
     expect((await allowed.post('/api/auth/login').send({ nombre: user.nombre, password: 'isolated-pass' })).body.secretaryEnabled).toBe(true);
     expect((await denied.post('/api/auth/login').send({ nombre: 'Other fixture', password: 'isolated-pass' })).status).toBe(200);
@@ -50,7 +51,7 @@ describe('Secretario virtual', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('sends bounded text and no application tools or private records', async () => {
+  it('sends bounded text and only a draft tool, without private records', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({
       status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Entrá en Avisos.' }] }]
     })));
@@ -61,8 +62,84 @@ describe('Secretario virtual', () => {
     const [url, settings] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.openai.com/v1/responses');
     expect(settings.headers.Authorization).toBe('Bearer synthetic-provider-key');
-    expect(JSON.parse(settings.body)).toMatchObject({ input: chat.messages, store: false, tools: [] });
+    expect(JSON.parse(settings.body)).toMatchObject({
+      input: chat.messages, store: false, tools: [{ name: 'draft_immovable', strict: true }]
+    });
     expect(settings.body).not.toMatch(/Override|untrusted|allowed@example/);
+  });
+
+  it('preserves the exact title in a model draft without creating a record', async () => {
+    const ask = 'Quiero crear un nuevo bien inmueble llamado Casa de Martín.';
+    const mock = name => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      status: 'completed', output: [{ type: 'function_call', name: 'draft_immovable', arguments: JSON.stringify({ name }) }]
+    })));
+    mock('Casa de Martín');
+    const result = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: ask }] });
+    expect(result.status).toBe(200);
+    expect(result.body.draft).toEqual({ name: 'Casa de Martín' });
+    mock('Casa Martín');
+    expect((await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: ask }] })).body.draft).toBeUndefined();
+    expect(app.locals.db.findAll('assets', userId)).toHaveLength(0);
+  });
+
+  it('creates exactly once after confirmation by the same session and lets Logs undo the exact asset', async () => {
+    const db = app.locals.db;
+    const owner = db.create('legalOwners', { name: 'Sample titleholder', roles: ['owner'] }, userId);
+    const body = { name: 'Casa de Martín', propertyKind: 'casa', ownerId: owner.id, location: 'Sample location' };
+    expect((await denied.post('/api/assets/secretary-preview').send(body)).status).toBe(403);
+    expect((await allowed.post('/api/assets/secretary-preview').send({ ...body, ownerId: '' })).status).toBe(400);
+    const preview = await allowed.post('/api/assets/secretary-preview').send(body);
+    expect(preview.status).toBe(200);
+    expect(preview.body.details).toEqual({ name: body.name, propertyKind: 'Casa', owner: owner.name, location: body.location });
+    const { proposalId } = preview.body;
+    expect(db.findAll('assets', userId)).toHaveLength(0);
+    expect((await allowed.post('/api/assets/secretary-confirm').send({ proposalId })).status).toBe(409);
+    const second = request.agent(app);
+    expect((await second.post('/api/auth/login').send({ nombre: 'Secretary fixture', password: 'isolated-pass' })).status).toBe(200);
+    expect((await second.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true })).status).toBe(409);
+
+    const saved = await allowed.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true, name: 'Ignored' });
+    expect(saved.status).toBe(201);
+    const { id } = saved.body;
+    expect(db.findById('assets', id, userId)).toMatchObject({ name: body.name, propertyKind: 'casa' });
+    expect(db.findAll('assetOwnerships', userId)).toContainEqual(expect.objectContaining({ assetId: id, ownerId: owner.id }));
+    const replay = await allowed.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true });
+    expect(replay.body).toMatchObject({ id, replayed: true });
+    expect(db.findAll('assets', userId)).toHaveLength(1);
+    expect(db.findAll('activityLogs', userId).filter(item => item.action === 'asset.secretary-create' && item.outcome === 'success'))
+      .toEqual([expect.objectContaining({ actor: 'secretary', entityId: id, undo: expect.objectContaining({ assetId: id }) })]);
+    expect((await allowed.post(`/api/assets/${id}/secretary-undo`).send({})).status).toBe(400);
+    expect((await allowed.post(`/api/assets/${id}/secretary-undo`).send({ reason: 'Duplicate test' })).status).toBe(200);
+    expect(db.findAll('assets', userId)).toHaveLength(0);
+  });
+
+  it('rejects a changed preview and blocks undo after a subsequent edit', async () => {
+    const db = app.locals.db;
+    const owner = db.create('legalOwners', { name: 'Previous holder label', roles: ['owner'] }, userId);
+    const draft = { name: 'Changed record', propertyKind: 'casa', ownerId: owner.id };
+    const preview = await allowed.post('/api/assets/secretary-preview').send(draft);
+    db.update('legalOwners', owner.id, { name: 'Updated holder label' }, userId);
+    expect((await allowed.post('/api/assets/secretary-confirm').send({ proposalId: preview.body.proposalId, confirmed: true })).status).toBe(409);
+    const next = await allowed.post('/api/assets/secretary-preview').send(draft);
+    const saved = await allowed.post('/api/assets/secretary-confirm').send({ proposalId: next.body.proposalId, confirmed: true });
+    expect(saved.status).toBe(201);
+    db.update('assets', saved.body.id, { name: 'Edited record' }, userId);
+    expect((await allowed.post(`/api/assets/${saved.body.id}/secretary-undo`).send({ reason: 'Test stale undo' })).status).toBe(409);
+    expect(db.findById('assets', saved.body.id, userId).name).toBe('Edited record');
+  });
+
+  it('refuses to undo a Secretary asset with new linked records', async () => {
+    const db = app.locals.db;
+    const owner = db.create('legalOwners', { name: 'Holder with linked note', roles: ['owner'] }, userId);
+    const preview = await allowed.post('/api/assets/secretary-preview').send({ name: 'Property with note', propertyKind: 'casa', ownerId: owner.id });
+    const saved = await allowed.post('/api/assets/secretary-confirm').send({ proposalId: preview.body.proposalId, confirmed: true });
+    expect(saved.status).toBe(201);
+    const id = saved.body.id;
+    db.create('wealthNotes', { targetType: 'asset', targetId: id }, userId);
+    const undone = await allowed.post(`/api/assets/${id}/secretary-undo`).send({ reason: 'Check dependency' });
+    expect(undone.status).toBe(409);
+    expect(undone.body.error).toContain('notas');
+    expect(db.findById('assets', id, userId)).toBeTruthy();
   });
 
   it('rejects roles supplied as instructions and hides upstream errors', async () => {

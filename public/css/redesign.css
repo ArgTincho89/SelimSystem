@@ -2128,7 +2128,8 @@ body.desktop-mode #profile-appearance { display: none; }
 body.help-docked #modal-root .modal-overlay { padding-right: calc(var(--help-dock, 460px) + var(--space-lg) * 2); }
 @media (max-width: 1100px) { body.help-docked #modal-root .modal-overlay { padding-right: var(--space-md); } }
 
-.help-window.help-sheet {
+.help-window.help-sheet,
+body.desktop-mode .secretary-window.help-sheet {
   top: auto;
   left: 0;
   right: 0;
@@ -2141,6 +2142,7 @@ body.help-docked #modal-root .modal-overlay { padding-right: calc(var(--help-doc
 }
 body.help-docked-phone #modal-root .modal-overlay { bottom: calc(54dvh + var(--navbar-height) + var(--safe-bottom)); align-items: flex-start; }
 body.help-docked-phone #modal-root .modal-overlay .modal-dialog { max-height: 100%; }
+body.secretary-docked #modal-root .modal-overlay .modal-dialog { max-height: 100% !important; }
 
 /* Header mark: three beads on a thread; they travel while the assistant works. */
 .help-mark {

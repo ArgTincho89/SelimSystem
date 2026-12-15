@@ -2,6 +2,10 @@
 
 ## [Sin publicar]
 
+## [1.26.1] - 2026-12-15
+
+- Secretario virtual puede abrir el formulario de un inmueble, completar su nombre y crearlo después de que revises y confirmes el alta. Si el bien sigue sin cambios ni registros asociados, podés deshacer el alta desde el chat o desde Logs.
+
 - Las cuentas habilitadas pueden abrir Secretario virtual desde el menú. Pueden escribir o grabar un mensaje y revisar la transcripción antes de enviarla.
 
 - Si el inquilino paga una parte de una obligación, ahora ves cuánto falta y podés registrar el resto. Podés anular cada pago por separado. Los pagos anteriores también se tienen en cuenta al calcular el saldo.

@@ -14,12 +14,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
+
+      - name: Require a new login version before deploying
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          PREVIOUS_COMMIT: ${{ github.event.before }}
+        run: node scripts/check-deploy-version.cjs "$PREVIOUS_COMMIT"
 
       - name: Install dependencies
         run: npm ci

@@ -3,7 +3,7 @@ const { setupRentFixture } = require('../helpers/rent-fixture');
 const { cleanupTestDb } = require('../helpers/setup');
 const activityLog = require('../../src/services/activity-log');
 
-const STORED_KEYS = ['action', 'assetId', 'categoryId', 'createdAt', 'entityId', 'entityLabel', 'entityType', 'id', 'message', 'method', 'outcome', 'ownerIds', 'route', 'statusCode', 'tenantIds', 'timestamp', 'undo'];
+const STORED_KEYS = ['action', 'actor', 'assetId', 'categoryId', 'createdAt', 'entityId', 'entityLabel', 'entityType', 'id', 'message', 'method', 'outcome', 'ownerIds', 'route', 'statusCode', 'tenantIds', 'timestamp', 'undo'];
 
 describe('Activity logs', () => {
   let f;
@@ -14,10 +14,10 @@ describe('Activity logs', () => {
   const messages = async (agent = f.agent) => (await logs(agent, '?limit=200')).items.map(item => item.message);
 
   it('logs successful writes in Spanish with the entity label', async () => {
-    const res = await f.agent.post('/api/accounts').send({ name: 'Caja chica', currency: 'ARS' });
+    const res = await f.agent.post('/api/accounts').set('X-Actor', 'secretary').send({ name: 'Caja chica', currency: 'ARS', actor: 'secretary' });
     expect(res.status).toBe(201);
     const first = (await logs()).items[0];
-    expect(first).toMatchObject({ method: 'POST', route: '/accounts', action: 'account.create', entityType: 'account', entityId: res.body.id, entityLabel: 'Caja chica', outcome: 'success', statusCode: 201, message: 'Creaste la cuenta Caja chica' });
+    expect(first).toMatchObject({ actor: 'user', method: 'POST', route: '/accounts', action: 'account.create', entityType: 'account', entityId: res.body.id, entityLabel: 'Caja chica', outcome: 'success', statusCode: 201, message: 'Creaste la cuenta Caja chica' });
     expect(Number.isNaN(Date.parse(first.timestamp))).toBe(false);
   });
 

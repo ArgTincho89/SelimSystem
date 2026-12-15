@@ -2,7 +2,7 @@
 
 [Functional map](README.md) · [Operational rules](operations.md) · [Existing help and undo](assistance.md) · [Findings](findings.md) · [HTTP inventory](http.md)
 
-**Financial actions are a design proposal.** The [chat pilot](integration.md) adds a separate entry adjacent to Ayuda and uses its window layout. Ayuda retains its own history. Use **Secretario virtual** as the working name. Provider, voice implementation, retention periods and notification channel remain open. The chat pilot uses OpenAI when the server has a configured key.
+**The first executable action is the single-holder real estate form.** The broader financial actions are a design proposal. The [chat pilot](integration.md) adds a separate entry adjacent to Ayuda and uses its window layout. Ayuda retains its own history. Use **Secretario virtual** as the working name. Provider, voice implementation, retention periods and notification channel remain open. The chat pilot uses OpenAI when the server has a configured key.
 
 ## 1. Interaction agreement
 
@@ -91,6 +91,8 @@ Apply the same undo design to manual activity in stages. Retain the control with
 
 ## 5. Defect and limitation reporting
 
+The [feedback and history proposal](feedback-and-history.md) specifies the private maintainer inbox, complete submitted conversation history and reviewed exports for evaluation or training.
+
 Offer “Informar un problema” from the conversation and failed steps. Distinguish a misunderstood request, missing data, supported action rejected by a business rule, unsupported capability, unexpected result and technical failure. A normal validation error does not automatically become a defect.
 
 1. Prepare a local draft describing expected and observed behavior, reproducible steps, app version, screen, operation type, sanitized error code, time, frequency and severity. Add an internal opaque reference if needed. Exclude addresses, names, identity numbers, account details, amounts, recordings, documents and entire chats by default.
@@ -106,6 +108,7 @@ Offer “Informar un problema” from the conversation and failed steps. Disting
 | 0A · Secretary definition | [Agent instructions](agent-instructions.md) specify Eduardo’s needs, allowed actions, forbidden actions, confirmation, undo and incident handling. | Review the working instructions with the owner before creating a chat screen or connecting an API key. |
 | 0B · Separate trial | Use the [rehearsal cases](rehearsal.md) with fictional records and simulated actions. | No access to Eduardo’s data. Check that every action waits for confirmation and that cancellation and correction work. Integrate only after review. |
 | 1 · Reproducible contracts | Add regression cases for accepted fixes. Specify input/output schemas, allowed fields, read side effects, error codes, effects, inverse and a UI locator for each approved intent. | Test absent, duplicate, stale, historical and cross-user choices. Match each operation to the HTTP and help indexes. |
+| 1A · Create real estate | Interpret the exact title, visibly open the existing form, select one holder and a kind, review and separately confirm the server proposal. | Verify edit, cancellation, replay, stale data, provenance and undo in mobile and desktop. |
 | 2 · Separate read-only experience | Text and editable voice transcript, explicit search approval, visible navigation, accessible confirmations, issue drafts. Start with balances, outstanding bills and rent by modality. | No private reads before approval. No application writes during navigation. Correct currency/date, empty results, microphone denial and offline recovery. Observe Eduardo using both layouts. |
 | 3 · Confirmation and durable history | Trusted actor distinction, one-use proposals, grouped audit, restart recovery, undo preview and report inbox. | Tampered, stale or expired proposal fails. Concurrent edits, double click, lost response and restart cannot create a second action or undo the wrong one. |
 | 4 · Municipal payment | Implement the scenario above for one owner bill. Initially restrict to cases whose entire inverse is proven. | Supertest assertions on records and balances plus Playwright checks for visible steps, correction, cancellation, replay, history and undo after reopening. |

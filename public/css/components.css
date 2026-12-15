@@ -700,6 +700,8 @@ body.desktop-mode .fab {
   font-size: var(--font-sm);
 }
 
+.log-actor { margin-inline-end: var(--space-sm); }
+
 /* Receipt viewer (image zoom + pdf iframe). */
 .receipt-viewer {
   display: flex;

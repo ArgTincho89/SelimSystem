@@ -15,6 +15,7 @@ const UndoDialog = {
   REASON_ERROR: 'Indicá el motivo (hasta 500 caracteres)',
 
   TYPES: {
+    'asset.secretary-create': { title: 'Deshacer alta del inmueble', confirmLabel: 'Deshacer alta', message: 'Se quitará el inmueble que creó Secretario virtual si sigue con sus datos originales y sin registros asociados.' },
     'obligation.payment': { title: 'Deshacer pago', confirmLabel: 'Deshacer pago', message: 'Se anulará el gasto asociado y el vencimiento volverá a pendiente. Esta acción no se puede deshacer.' },
     'obligation.resolution': { title: 'Deshacer resolución', confirmLabel: 'Deshacer resolución', message: 'Se anulará la resolución y el vencimiento volverá a quedar pendiente de resolver.' },
     'rental.collection': { title: 'Deshacer cobro', confirmLabel: 'Deshacer cobro', message: 'Se deshace el cobro y el período vuelve a quedar pendiente de cobro.' },
@@ -30,6 +31,7 @@ const UndoDialog = {
 
   // Sends the undo to the endpoint of the descriptor type.
   async request(descriptor, reason) {
+    if (descriptor.type === 'asset.secretary-create') return API.assets.undoSecretaryAsset(descriptor.assetId, reason);
     if (descriptor.type === 'obligation.payment') return API.obligations.revertPayment(descriptor.obligationId, descriptor.occurrenceId, descriptor.transactionId, { reason });
     if (descriptor.type === 'obligation.resolution') return API.obligations.voidResolution(descriptor.obligationId, descriptor.occurrenceId, { reason, resolutionId: descriptor.resolutionId });
     if (descriptor.type === 'rental.cheque') return API.rentals.undoChequeCashed(descriptor.collectionId, { reason });
@@ -51,7 +53,7 @@ const UndoDialog = {
 
   successMessage(descriptor, result) {
     const warning = result && (result.reconciliationReset || result.reconciliationReset === true);
-    const base = { 'obligation.payment': 'Pago revertido', 'obligation.resolution': 'Resolución anulada', 'rental.collection': 'Cobro deshecho', 'rental.cheque': 'El cheque volvió a quedar pendiente de cobro', 'transaction.confirmation': 'La cuota volvió a quedar pendiente de confirmación' }[descriptor.type];
+    const base = { 'asset.secretary-create': 'Alta del inmueble deshecha', 'obligation.payment': 'Pago revertido', 'obligation.resolution': 'Resolución anulada', 'rental.collection': 'Cobro deshecho', 'rental.cheque': 'El cheque volvió a quedar pendiente de cobro', 'transaction.confirmation': 'La cuota volvió a quedar pendiente de confirmación' }[descriptor.type];
     return warning ? `${base}. La conciliación de la cuenta quedó pendiente de revisar` : base;
   },
 

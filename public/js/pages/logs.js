@@ -11,12 +11,18 @@ const LogsPage = {
     return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   },
 
-  // Entries whose message contains every word of the query (accent and case insensitive).
+  actorLabel(actor) {
+    if (actor === 'secretary') return 'Secretario virtual';
+    if (actor === 'user') return 'Usuario';
+    return 'Origen sin registrar';
+  },
+
+  // Search both the description and the recorded actor.
   filterItems(items, query) {
     const words = this.normalizeText(query).split(/\s+/).filter(Boolean);
     if (!words.length) return items;
     return items.filter(item => {
-      const message = this.normalizeText(item.message);
+      const message = this.normalizeText(`${item.message || ''} ${this.actorLabel(item.actor)}`);
       return words.every(word => message.includes(word));
     });
   },
@@ -55,6 +61,7 @@ const LogsPage = {
   renderRow(item, onUndone = null) {
     const failed = item.outcome === 'failure';
     const description = create('div', { className: 'log-description' }, [
+      create('span', { className: 'badge log-actor', textContent: this.actorLabel(item.actor) }),
       create('span', { textContent: item.message })
     ]);
     if (failed) {

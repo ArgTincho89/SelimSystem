@@ -1,4 +1,4 @@
-const CACHE_NAME = 'selimsystem-v69';
+const CACHE_NAME = 'selimsystem-v70';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -82,6 +82,11 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
+  if (event.request.method === 'GET' && new URL(event.request.url).pathname === '/version.json') {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }).catch(() => caches.match(event.request)));
+    return;
+  }
+
   if (event.request.url.includes('/api/')) {
     event.respondWith(
       fetch(event.request).catch(() => {

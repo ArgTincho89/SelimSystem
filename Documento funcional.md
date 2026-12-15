@@ -1,6 +1,6 @@
 # SelimSystem — Documento funcional
 
-**Versión del producto:** 1.26.0
+**Versión del producto:** 1.26.1
 **Entorno productivo:** https://selimsystem.fly.dev
 **Fecha del documento:** 20/11/2026
 
@@ -760,6 +760,7 @@ Sección con el contenido descrito en el capítulo 8 (alta, edición, subcategor
 - **Buscar:** filtra por palabras, sin distinguir mayúsculas ni acentos.
 - **Desde / Hasta:** rango de días opcional ("Desde" no puede ser posterior a "Hasta").
 - **Filtros:** una sola barra compacta (en una fila en pantallas anchas) reúne **Buscar**, **Desde**, **Hasta** y los filtros por **Bien**, **Titular**, **Inquilino** y **Categoría** (se combinan, y el filtro se aplica en el servidor antes de paginar); **Limpiar filtros** los quita junto con la búsqueda y las fechas. Sin resultados se muestra un mensaje de lista vacía. Las entradas anteriores a 1.15.0 no tienen estos datos y no aparecen al filtrar.
+- Las acciones nuevas indican su origen con **Usuario** o **Secretario virtual**. Las entradas anteriores sin ese dato muestran **Origen sin registrar**. Se puede buscar por el nombre del origen.
 - **Deshacer desde Logs:** los pagos, resoluciones y cobros de alquiler registrados ofrecen **Deshacer**, que pide el mismo **Motivo** obligatorio.
 - **Actividad** registra por separado el reordenamiento de bienes y la edición de un bien. Si el servidor reconoce un reintento de una operación ya guardada, no duplica el registro de éxito. Un error sigue quedando registrado.
 - Botón **← Perfil** para volver.

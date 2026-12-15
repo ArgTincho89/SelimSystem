@@ -48,6 +48,8 @@ const ROUTES = [
   r('POST', '/goals', 'goal.create', 'Creaste una meta', 'crear una meta', 'goal'),
   r('DELETE', '/goals/:id', 'goal.delete', 'Eliminaste una meta', 'eliminar una meta', 'goal', { id: 'id' }),
   r('POST', '/assets/form', 'asset.create', 'Creaste el bien', 'crear un bien', 'asset', { join: '' }),
+  r('POST', '/assets/secretary-confirm', 'asset.secretary-create', 'Secretario virtual creó el inmueble', 'crear un inmueble desde Secretario virtual', 'asset', { join: '' }),
+  r('POST', '/assets/:id/secretary-undo', 'asset.secretary-undo', 'Deshiciste el alta del inmueble', 'deshacer el alta del inmueble', 'asset', { id: 'id', join: '' }),
   r('PUT', '/assets/:id/form', 'asset.update', 'Modificaste el bien', 'modificar un bien', 'asset', { id: 'id', join: '' }),
   r('POST', '/assets/:id/ownerships', 'asset.ownership-add', 'Agregaste una titularidad al bien', 'agregar una titularidad a un bien', 'asset', { id: 'id', join: '' }),
   r('PATCH', '/assets/:id/ownerships/:ownershipId', 'asset.ownership-update', 'Modificaste una titularidad del bien', 'modificar una titularidad de un bien', 'asset', { id: 'id', join: '' }),
@@ -112,7 +114,8 @@ const SECTIONS = { auth: 'tu perfil', categories: 'tus categorías', transaction
 const SKIPPED = [/^POST \/auth\/(register|login|logout|forgot-password|reset-password)$/, /^DELETE \/auth\/account$/,
   // Help-assistant transcripts are support history, not user actions on their data.
   /^(POST|DELETE) \/help-chats(\/[^/]+)?$/,
-  /^POST \/secretary\/(chat|transcriptions)$/];
+  /^POST \/secretary\/(chat|transcriptions)$/,
+  /^POST \/assets\/secretary-preview$/];
 
 function assetNameOf(db, userId, assetId) {
   return assetId ? db.findById('assets', assetId, userId)?.name || '' : '';
@@ -374,7 +377,8 @@ function append(db, userId, entry) {
     entityType: entry.entityType || null, entityId: entry.entityId || null, entityLabel: entry.entityLabel || '',
     outcome: entry.outcome, statusCode: entry.statusCode, message: entry.message,
     assetId: entry.assetId || null, ownerIds: Array.isArray(entry.ownerIds) ? entry.ownerIds : [], tenantIds: Array.isArray(entry.tenantIds) ? entry.tenantIds : [],
-    categoryId: entry.categoryId || null, undo: entry.undo || null
+    categoryId: entry.categoryId || null, undo: entry.undo || null,
+    ...(['user', 'secretary'].includes(entry.actor) ? { actor: entry.actor } : {})
   };
   // Strictly increasing timestamps keep "before" pagination exact.
   const existing = db.findAll(COLLECTION, userId);
@@ -411,6 +415,7 @@ function isUndoable(db, userId, item) {
   const undo = item && item.outcome === 'success' ? item.undo : null;
   if (!undo || typeof undo !== 'object') return false;
   try {
+    if (undo.type === 'asset.secretary-create') return require('./secretary-assets').canUndo(db, userId, undo);
     if (undo.type === 'obligation.payment') return db.findById('transactions', undo.transactionId, userId)?.obligationOccurrenceId === undo.occurrenceId;
     if (undo.type === 'obligation.resolution') return db.findById('obligationResolutions', undo.resolutionId, userId)?.status === 'active';
     if (undo.type === 'rental.cheque') {

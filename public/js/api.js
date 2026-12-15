@@ -55,13 +55,13 @@ const API = {
     transcribe(audio, signal) {
       const form = new FormData();
       form.append('audio', audio, 'voice');
-      return this.request('/secretary/transcriptions', form, signal);
+      return this.request('/secretary/transcriptions', form, signal).then(result => result.text);
     },
     async request(path, body, signal, headers) {
       const response = await fetch('/api' + path, { method: 'POST', credentials: 'same-origin', body, signal, headers });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || typeof data.text !== 'string') throw new Error(data.error || 'No pude completar el pedido. Probá de nuevo.');
-      return data.text;
+      return data;
     }
   },
 
@@ -166,6 +166,9 @@ const API = {
   },
 
   assets: {
+    previewSecretaryAsset(draft) { return API.post('/assets/secretary-preview', draft); },
+    confirmSecretaryAsset(proposalId) { return API.post('/assets/secretary-confirm', { proposalId, confirmed: true }); },
+    undoSecretaryAsset(id, reason) { return API.post(`/assets/${encodeURIComponent(id)}/secretary-undo`, { reason }); },
     list(filters = {}) {
       const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null));
       const serialized = query.toString();

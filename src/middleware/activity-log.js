@@ -28,7 +28,8 @@ function activityLogMiddleware(req, res, next) {
         const entityId = context.entityId || (outcome === 'success' ? createdId : null);
         let label = context.entityLabel || (entityId ? activityLog.labelFor(db, userId, context.route && context.route.entityType, entityId) : '');
         // Structured context (success only): derived from the entity, refined by what the route knows via res.locals.activityMeta.
-        const meta = { assetId: null, ownerIds: [], tenantIds: [], categoryId: null, undo: null };
+        const meta = { assetId: null, ownerIds: [], tenantIds: [], categoryId: null, undo: null,
+          actor: res.locals.activityMeta?.actor === 'secretary' ? 'secretary' : 'user' };
         if (outcome === 'success') {
           const known = context.derived || {};
           const later = activityLog.deriveMeta(db, userId, context.route && context.route.entityType, entityId);

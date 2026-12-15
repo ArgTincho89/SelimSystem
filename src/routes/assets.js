@@ -8,6 +8,8 @@ const ledger = require('../services/account-ledger');
 const assetHistory = require('../services/asset-history');
 const rentalDeclarations = require('../services/rental-declarations');
 const assetKinds = require('../services/asset-kinds');
+const secretary = require('../services/secretary');
+const secretaryAssets = require('../services/secretary-assets');
 const { validateOwnershipSet } =require('../utils/ownership-overlap');
 
 const router = express.Router();
@@ -308,6 +310,52 @@ function saveForm(req, res, existing) {
 
 router.post('/form', (req, res) => saveForm(req, res, null));
 
+function requireSecretary(req, res, next) {
+  const userId = req.session.userId;
+  if (!secretary.allowed(userId) || !req.app.locals.db.findUserById(userId)) {
+    return res.status(403).json({ error: 'Secretario virtual no está habilitado para esta cuenta.' });
+  }
+  next();
+}
+
+router.post('/secretary-preview', requireSecretary, (req, res) => {
+  const db = req.app.locals.db;
+  const userId = req.session.userId;
+  const draft = secretaryAssets.preview(db, userId, req.body);
+  if (draft.error) return res.status(draft.status || 400).json({ error: draft.error });
+  const parsed = assetForm.validate(db, userId, draft.payload, null, validateAsset);
+  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
+  const input = { name: draft.details.name, location: draft.details.location, propertyKind: draft.payload.asset.propertyKind, ownerId: draft.payload.owners[0].ownerId };
+  const proposalId = secretaryAssets.remember(req.sessionID, userId, input, draft);
+  res.set('Cache-Control', 'no-store').json({ proposalId, details: draft.details });
+});
+
+router.post('/secretary-confirm', requireSecretary, (req, res) => {
+  const db = req.app.locals.db;
+  const userId = req.session.userId;
+  const ticket = secretaryAssets.find(req.sessionID, userId, req.body?.proposalId);
+  if (req.body?.confirmed !== true || !ticket) {
+    return res.status(409).json({ error: 'La propuesta ya no está disponible. Revisá el inmueble y confirmalo de nuevo.' });
+  }
+  res.locals.activityMeta = { actor: 'secretary' };
+  if (ticket.result) {
+    if (!db.findById('assets', ticket.result.id, userId)) return res.status(409).json({ error: 'El inmueble de esa propuesta ya no está disponible.' });
+    return res.json({ ...ticket.result, replayed: true });
+  }
+  const draft = secretaryAssets.preview(db, userId, ticket.input);
+  if (draft.error || JSON.stringify(draft.details) !== JSON.stringify(ticket.details)) {
+    return res.status(409).json({ error: draft.error || 'Los datos cambiaron. Revisá la propuesta antes de confirmar.' });
+  }
+  const parsed = assetForm.validate(db, userId, draft.payload, null, validateAsset);
+  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
+  let asset;
+  try { asset = assetForm.apply(db, userId, null, parsed.value); }
+  catch { db.clearCache(); return res.status(500).json({ error: 'No se pudo guardar el inmueble.' }); }
+  res.locals.activityMeta.undo = { type: 'asset.secretary-create', assetId: asset.id, snapshot: secretaryAssets.snapshot(db, userId, asset.id) };
+  ticket.result = { id: asset.id, name: asset.name };
+  return res.status(201).json(ticket.result);
+});
+
 router.put('/:id/form', (req, res) => {
   const asset = req.app.locals.db.findById('assets', req.params.id, req.session.userId);
   if (!asset) return res.status(404).json({ error: 'Bien no encontrado' });
@@ -431,7 +479,7 @@ const DELETE_REFERENCES = [
 // Rows owned by the asset itself: removed together with it.
 const DELETE_CASCADE = ['assetOwnerships', 'assetStatusHistory'];
 
-router.delete('/:id', (req, res) => {
+function deleteAsset(req, res) {
   const db = req.app.locals.db;
   const userId = req.session.userId;
   const asset = db.findById('assets', req.params.id, userId);
@@ -455,6 +503,22 @@ router.delete('/:id', (req, res) => {
     return res.status(500).json({ error: 'No se pudo eliminar el bien' });
   }
   res.json({ ok: true });
+}
+
+router.post('/:id/secretary-undo', requireSecretary, (req, res) => {
+  const db = req.app.locals.db;
+  const userId = req.session.userId;
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (!reason || reason.length > 500) return res.status(400).json({ error: 'Indicá el motivo (hasta 500 caracteres)' });
+  const entry = db.findAll('activityLogs', userId).find(item =>
+    item.actor === 'secretary' && item.outcome === 'success' && item.undo?.type === 'asset.secretary-create' && item.undo.assetId === req.params.id);
+  if (!entry || !secretaryAssets.canUndo(db, userId, entry.undo)) {
+    return res.status(409).json({ error: 'No se puede deshacer el alta. El inmueble cambió o ya no está disponible.' });
+  }
+  res.locals.activityNote = reason;
+  return deleteAsset(req, res);
 });
+
+router.delete('/:id', deleteAsset);
 
 module.exports = router;

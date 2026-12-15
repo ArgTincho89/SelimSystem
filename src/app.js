@@ -91,7 +91,7 @@ function createApp(options = {}) {
   app.use('/api/secretary', secretaryRoutes);
 
   app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
-  app.get('/version.json', (req, res) => res.json({ version }));
+  app.get('/version.json', (req, res) => res.set('Cache-Control', 'no-store').json({ version }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
   app.get('*', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
   app.use(errorHandler);

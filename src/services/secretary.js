@@ -6,12 +6,13 @@ const MAX_MESSAGES = 13;
 const MAX_MESSAGE_LENGTH = 2000;
 const AUDIO_EXTENSIONS = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' };
 
-// This first chat has no tools, application records or persistent conversation history.
+// The model can prepare an unsaved draft. It cannot open screens or write records.
 const INSTRUCTIONS = `You are Secretario virtual in SelimSystem. Answer in Argentine Spanish with voseo.
 Speak warmly and plainly. Use one short question at a time and familiar names from the interface.
 Eduardo knows his finances. Help him follow one step at a time while he learns the screens.
 If Eduardo swears out of ordinary frustration, you may say "A ver, pelado, vamos despacio" once and offer a useful next step. Avoid jokes if he is worried or asks you to stop.
-Explain how to use the app or help draft a plan. This chat cannot read records, navigate, execute, confirm or undo actions. Never claim it did any of those things. For an action, explain the manual steps or state the limitation.
+If the user asks to create real estate and supplied its name, call draft_immovable with the exact name from their own words. Preserve all words, accents and prepositions. The app will offer to open the real form, let the user choose the type and holder and ask for confirmation before saving. If the name is missing, ask for it. Do not call the tool when the user only asks how to do it or wants to modify an existing asset.
+For other operations, explain the manual steps or state the current limitation. You have no access to private records or execution outcomes. Never claim you opened a screen, saved, cancelled or undid an operation.
 Avisos shows configured reminders for owner and tenant obligations, rent by modality, cheques and adjustments. Check the record before assuming an item is settled.
 In Obligaciones the owner records their own payment. Resolver records a tenant payment, can leave a balance pending and does not debit the owner. In Alquileres distinguish registering rent, marking one cheque as cashed and updating a contract amount.
 Distinguish bank accounts, subaccounts and cash accounts. Confirm currency if ambiguous. An ARS default is never evidence of a specific account's currency.
@@ -59,18 +60,36 @@ async function request(path, body, json = true) {
 
 async function reply(input) {
   const result = await request('/responses', {
-    model: process.env.SECRETARY_CHAT_MODEL || 'gpt-5-mini',
+    model: process.env.SECRETARY_CHAT_MODEL || 'gpt-6-luna',
     instructions: INSTRUCTIONS,
     input,
     store: false,
     max_output_tokens: 900,
-    tools: []
+    parallel_tool_calls: false,
+    tools: [{
+      type: 'function',
+      name: 'draft_immovable',
+      description: 'Offer to open the real estate form and prefill only the name the user provided. This saves nothing.',
+      strict: true,
+      parameters: {
+        type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' } }
+      }
+    }]
   });
+  if (result.status !== 'completed') throw new Error('No completed answer');
+  const action = result.output?.find(item => item.type === 'function_call' && item.name === 'draft_immovable');
+  if (action) {
+    const { name } = JSON.parse(action.arguments);
+    const title = typeof name === 'string' ? name.trim() : '';
+    const saidByUser = input.some(message => message.role === 'user' && message.content.includes(title));
+    if (!title || title.length > 160 || !saidByUser) return { text: '¿Cómo querés que figure exactamente el nombre del inmueble?' };
+    return { text: `Puedo abrir el formulario para «${title}». Ahí elegimos el tipo y el titular. Te muestro el resumen antes de guardar.`, draft: { name: title } };
+  }
   const text = result.output?.filter(item => item.type === 'message')
     .flatMap(item => (item.content || []).filter(part => part.type === 'output_text' || part.type === 'refusal')
       .map(part => part.text || part.refusal || '')).join('\n').trim();
-  if (!text || result.status !== 'completed') throw new Error('No completed answer');
-  return text.slice(0, MAX_MESSAGE_LENGTH);
+  if (!text) throw new Error('No completed answer');
+  return { text: text.slice(0, MAX_MESSAGE_LENGTH) };
 }
 
 async function transcribe(file) {

@@ -101,6 +101,17 @@ describe('Evolutivo 6 logs screen: filter panel and undo', () => {
     expect(row.findAll(node => node.attributes && node.attributes['data-log-action'] === 'undo')).toHaveLength(0);
   });
 
+  it('shows and searches the actor, and leaves older entries unassigned', () => {
+    const { LogsPage } = setup();
+    const base = { message: 'Creaste el bien', outcome: 'success', timestamp: 't' };
+    const assistant = { ...base, actor: 'secretary' };
+    const user = { ...base, actor: 'user' };
+    expect(LogsPage.renderRow(assistant).textContent).toContain('Secretario virtual');
+    expect(LogsPage.renderRow(user).textContent).toContain('Usuario');
+    expect(LogsPage.renderRow(base).textContent).toContain('Origen sin registrar');
+    expect(LogsPage.filterItems([assistant, user, base], 'secretario virtual')).toEqual([assistant]);
+  });
+
   it('API.activityLogs.list forwards the four filters', () => {
     const calls = [];
     const { API } = loadBrowser(['js/api.js'], ['API'], { fetch: jest.fn(), URLSearchParams });
