@@ -9,12 +9,15 @@ Característica: Cobro mensual de un alquiler con varias modalidades
     Dado que existe un usuario autenticado en el navegador
     Y que el inmueble "Casa Mensual" tiene un alquiler de locación 100000 con IVA 21, comodato 50000 y mutuo 30000 desde el mes pasado
 
-  Escenario: Cobrar un mes completo desde Avisos y deshacer el cobro
+  Escenario: Cobrar un mes en dos tandas desde Avisos y deshacer ambos cobros
     Cuando abro la página de avisos
-    Entonces hay 2 avisos de alquiler pendientes
-    Y el primer aviso de alquiler detalla las modalidades "Locación", "Comodato" y "Mutuo"
-    Cuando registro el cobro del primer aviso de alquiler en la cuenta "Cuenta alquileres"
-    Entonces hay 1 avisos de alquiler pendientes
+    Entonces hay 6 avisos de alquiler pendientes
+    Y hay 2 avisos de alquiler de cada modalidad "Locación", "Comodato" y "Mutuo"
+    Cuando cobro el primer aviso de "Locación" en la cuenta "Cuenta alquileres"
+    Entonces hay 5 avisos de alquiler pendientes
+    Cuando cobro el primer aviso de "Comodato" junto con "Mutuo" en la cuenta "Cuenta alquileres"
+    Entonces hay 3 avisos de alquiler pendientes
+    Y hay 1 aviso de alquiler de cada modalidad "Locación", "Comodato" y "Mutuo"
     Cuando deshago el cobro del mes cobrado desde la pestaña Períodos del alquiler del inmueble "Casa Mensual"
     Y abro la página de avisos
-    Entonces hay 2 avisos de alquiler pendientes
+    Entonces hay 6 avisos de alquiler pendientes

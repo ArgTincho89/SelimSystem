@@ -23,18 +23,22 @@ export class AlertsPage extends BasePage {
     await expect(this.rentAlerts).toHaveCount(count);
   }
 
-  async expectFirstRentAlertParts(labels: string[]): Promise<void> {
-    for (const label of labels) await expect(this.rentAlerts.first()).toContainText(label);
+  async expectRentAlertsByModality(labels: string[], count: number): Promise<void> {
+    for (const label of labels) {
+      await expect(this.rentAlerts.filter({ has: this.page.locator('.alert-item-title', { hasText: `(${label})` }) })).toHaveCount(count);
+    }
   }
 
-  /** Collects every modality of the first rent month (one line per modality) into the given ARS account. */
-  async collectFirstRentAlert(accountName: string): Promise<void> {
-    await this.rentAlerts.first().getByRole('button', { name: 'Registrar cobro' }).click();
-    const lines = this.modal.locator('[data-rent-line]');
-    await expect(lines.first()).toBeVisible();
-    const count = await lines.count();
-    for (let index = 0; index < count; index += 1) {
-      await lines.nth(index).locator('select[aria-label^="Cuenta"]').selectOption({ label: `${accountName} (ARS)` });
+  async collectFirstRentAlert(modality: string, accountName: string, additional: string[] = []): Promise<void> {
+    const alert = this.rentAlerts.filter({ has: this.page.locator('.alert-item-title', { hasText: `(${modality})` }) }).first();
+    await alert.getByRole('button', { name: 'Registrar cobro' }).click();
+    await expect(this.modal.getByRole('checkbox', { name: `Cobrar ${modality}`, exact: true })).toBeChecked();
+    await expect(this.modal.locator('[data-rent-selected]:checked')).toHaveCount(1);
+    for (const label of additional) {
+      await this.modal.getByRole('checkbox', { name: `Cobrar ${label}`, exact: true }).check();
+    }
+    for (const label of [modality, ...additional]) {
+      await this.modal.locator(`select[aria-label="Cuenta (${label})"]`).selectOption({ label: `${accountName} (ARS)` });
     }
     await this.modal.getByRole('button', { name: 'Registrar cobro' }).click();
     await this.page.waitForSelector('.modal-overlay', { state: 'hidden', timeout: 10000 });

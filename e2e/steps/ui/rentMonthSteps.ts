@@ -33,12 +33,16 @@ Then('hay {int} aviso(s) de alquiler pendientes', async function (this: SelimSys
   await new AlertsPage(this.page!).expectRentAlertCount(count);
 });
 
-Then('el primer aviso de alquiler detalla las modalidades {string}, {string} y {string}', async function (this: SelimSystemWorld, a: string, b: string, c: string) {
-  await new AlertsPage(this.page!).expectFirstRentAlertParts([a, b, c]);
+Then('hay {int} aviso(s) de alquiler de cada modalidad {string}, {string} y {string}', async function (this: SelimSystemWorld, count: number, a: string, b: string, c: string) {
+  await new AlertsPage(this.page!).expectRentAlertsByModality([a, b, c], count);
 });
 
-When('registro el cobro del primer aviso de alquiler en la cuenta {string}', async function (this: SelimSystemWorld, account: string) {
-  await new AlertsPage(this.page!).collectFirstRentAlert(account);
+When('cobro el primer aviso de {string} en la cuenta {string}', async function (this: SelimSystemWorld, modality: string, account: string) {
+  await new AlertsPage(this.page!).collectFirstRentAlert(modality, account);
+});
+
+When('cobro el primer aviso de {string} junto con {string} en la cuenta {string}', async function (this: SelimSystemWorld, modality: string, extra: string, account: string) {
+  await new AlertsPage(this.page!).collectFirstRentAlert(modality, account, [extra]);
 });
 
 When('deshago el cobro del mes cobrado desde la pestaña Períodos del alquiler del inmueble {string}', async function (this: SelimSystemWorld, asset: string) {

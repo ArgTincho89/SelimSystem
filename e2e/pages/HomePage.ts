@@ -300,13 +300,15 @@ export class HomePage extends BasePage {
   }
 
   async expectDesktopMonthArrowsVisibleAndSeparated(): Promise<void> {
-    const layout = await this.page.locator('.desktop-month-selector').evaluate(selector => {
+    await expect.poll(() => this.page.locator('.desktop-month-selector').evaluate(selector => {
       const buttons = Array.from(selector.querySelectorAll('button'));
       const label = selector.querySelector('h2')!;
       const selectorBounds = selector.getBoundingClientRect();
       const previous = buttons[0].getBoundingClientRect();
       const month = label.getBoundingClientRect();
       const next = buttons[1].getBoundingClientRect();
+      // The reveal animation can translate the controls by a fractional pixel.
+      const tolerance = 0.05;
       const pointHits = (button: Element, rect: DOMRect) => {
         const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return hit === button || button.contains(hit);
@@ -316,19 +318,15 @@ export class HomePage extends BasePage {
         buttonsVisible: buttons.every(button => {
           const bounds = button.getBoundingClientRect();
           return getComputedStyle(button).visibility === 'visible'
-            && bounds.width >= 40
-            && bounds.height >= 40
-            && bounds.left >= selectorBounds.left
-            && bounds.right <= selectorBounds.right;
+            && bounds.width >= 40 - tolerance
+            && bounds.height >= 40 - tolerance
+            && bounds.left >= selectorBounds.left - tolerance
+            && bounds.right <= selectorBounds.right + tolerance;
         }),
-        columnsSeparated: previous.right <= month.left && month.right <= next.left,
+        columnsSeparated: previous.right <= month.left + tolerance && month.right <= next.left + tolerance,
         buttonsClickable: pointHits(buttons[0], previous) && pointHits(buttons[1], next),
       };
-    });
-    expect(layout.buttonsPresent).toBe(true);
-    expect(layout.buttonsVisible).toBe(true);
-    expect(layout.columnsSeparated).toBe(true);
-    expect(layout.buttonsClickable).toBe(true);
+    })).toEqual({ buttonsPresent: true, buttonsVisible: true, columnsSeparated: true, buttonsClickable: true });
   }
 
   async persistCategoryBreakdownFavoriteAndReload(): Promise<void> {
