@@ -24,7 +24,7 @@ function activityLogMiddleware(req, res, next) {
     res.on('finish', () => {
       try {
         const outcome = res.statusCode < 400 ? 'success' : 'failure';
-        if (outcome === 'success' && replayed) return;
+        if (outcome === 'success' && (replayed || res.locals.activityHandled === true)) return;
         const entityId = context.entityId || (outcome === 'success' ? createdId : null);
         let label = context.entityLabel || (entityId ? activityLog.labelFor(db, userId, context.route && context.route.entityType, entityId) : '');
         // Structured context (success only): derived from the entity, refined by what the route knows via res.locals.activityMeta.

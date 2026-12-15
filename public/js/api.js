@@ -166,9 +166,12 @@ const API = {
   },
 
   assets: {
+    secretaryOptions() { return API.get('/assets/secretary-options'); },
     previewSecretaryAsset(draft) { return API.post('/assets/secretary-preview', draft); },
     confirmSecretaryAsset(proposalId) { return API.post('/assets/secretary-confirm', { proposalId, confirmed: true }); },
+    discardSecretaryAsset(proposalId) { return API.post('/assets/secretary-discard', { proposalId }); },
     undoSecretaryAsset(id, reason) { return API.post(`/assets/${encodeURIComponent(id)}/secretary-undo`, { reason }); },
+    undoSecretaryAssetFromChat(id, reason) { return API.post(`/assets/${encodeURIComponent(id)}/secretary-chat-undo`, { reason }); },
     list(filters = {}) {
       const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null));
       const serialized = query.toString();
@@ -335,6 +338,10 @@ const API = {
     delete(id) { return API.delete(`/help-chats/${encodeURIComponent(id)}`); }
   },
   rentals: {
+    secretaryMonth() { return API.get('/rentals/secretary-month'); },
+    secretaryCollectionPreview(data) { return API.post('/rentals/secretary-collect-preview', data); },
+    secretaryConfirmCollection(proposalId) { return API.post('/rentals/secretary-collect-confirm', { proposalId, confirmed: true }); },
+    secretaryDiscardCollection(proposalId) { return API.post('/rentals/secretary-collect-discard', { proposalId }); },
     list(filters = {}) {
       const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null));
       const serialized = query.toString();
@@ -357,6 +364,7 @@ const API = {
     collectMonth(data) { return API.post('/rentals/collections/month', data); },
     collectionView(id) { return API.get(`/rentals/collections/${encodeURIComponent(id)}/view`); },
     reverseCollection(collectionId, data = {}) { return API.post(`/rentals/collections/${encodeURIComponent(collectionId)}/reverse`, data); },
+    undoSecretaryCollection(collectionId, reason) { return API.post(`/rentals/collections/${encodeURIComponent(collectionId)}/secretary-undo`, { reason }); },
     markChequeCashed(collectionId) { return API.post(`/rentals/collections/${encodeURIComponent(collectionId)}/cheque-cashed`, {}); },
     undoChequeCashed(collectionId, data = {}) { return API.post(`/rentals/collections/${encodeURIComponent(collectionId)}/cheque-cashed/undo`, data); },
     allocate(collectionId, data) { return API.post(`/rentals/collections/${encodeURIComponent(collectionId)}/allocations`, data); },

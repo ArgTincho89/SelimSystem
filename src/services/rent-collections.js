@@ -31,8 +31,8 @@ function plusDays(date, days) {
 }
 
 // Runs every write of `work` or none: on failure the touched collections are restored from a snapshot.
-function atomically(db, userId, work, message) {
-  const snapshot = TOUCHED.map(name => [name, db.findAll(name, userId)]);
+function atomically(db, userId, work, message, collections = TOUCHED) {
+  const snapshot = collections.map(name => [name, db.findAll(name, userId)]);
   try {
     return { value: work() };
   } catch {
@@ -41,6 +41,24 @@ function atomically(db, userId, work, message) {
     db.clearCache();
     return fail(message, 500);
   }
+}
+
+// The conversation confirms a batch, so a failure in a later declaration must roll back earlier groups too.
+function createMonthlyBatch(db, userId, resolveGroups, onSaved) {
+  let rejected;
+  const result = atomically(db, userId, () => {
+    const saved = resolveGroups().map(group => {
+      const item = createMonthCollection(db, userId, group);
+      if (item.error) {
+        rejected = item;
+        throw new Error('Monthly group rejected');
+      }
+      return item.value;
+    });
+    onSaved(saved);
+    return saved;
+  }, 'No se pudo registrar el conjunto de cobros', [...TOUCHED, 'rentOccurrences', 'accountAlerts', 'accountSettings', 'migrationBackups', 'activityLogs']);
+  return rejected || result;
 }
 
 function lineFingerprint(lines) {
@@ -403,4 +421,4 @@ function reverseGroup(db, userId, group, storage = null, reason = null) {
   };
 }
 
-module.exports = { GROUPS, CHEQUE_MAX_DAYS, isCheque, createMonthCollection, collectionDetail, reverseGroup, resolve, pendingAfter, setChequeCashed, chequeAlerts };
+module.exports = { GROUPS, CHEQUE_MAX_DAYS, isCheque, validateLine, createMonthCollection, createMonthlyBatch, collectionDetail, reverseGroup, resolve, pendingAfter, setChequeCashed, chequeAlerts };

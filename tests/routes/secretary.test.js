@@ -51,7 +51,7 @@ describe('Secretario virtual', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('sends bounded text and only a draft tool, without private records', async () => {
+  it('sends bounded text and only draft tools, without private records', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({
       status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Entrá en Avisos.' }] }]
     })));
@@ -63,7 +63,9 @@ describe('Secretario virtual', () => {
     expect(url).toBe('https://api.openai.com/v1/responses');
     expect(settings.headers.Authorization).toBe('Bearer synthetic-provider-key');
     expect(JSON.parse(settings.body)).toMatchObject({
-      input: chat.messages, store: false, tools: [{ name: 'draft_immovable', strict: true }]
+      input: chat.messages, store: false, tools: [
+        { name: 'draft_immovable', strict: true }, { name: 'draft_monthly_rents', strict: true }, { name: 'draft_secretary_undo', strict: true }
+      ]
     });
     expect(settings.body).not.toMatch(/Override|untrusted|allowed@example/);
   });
@@ -78,8 +80,36 @@ describe('Secretario virtual', () => {
     expect(result.status).toBe(200);
     expect(result.body.draft).toEqual({ name: 'Casa de Martín' });
     mock('Casa Martín');
-    expect((await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: ask }] })).body.draft).toBeUndefined();
+    expect((await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: ask }] })).body.draft.name).toBeUndefined();
     expect(app.locals.db.findAll('assets', userId)).toHaveLength(0);
+  });
+
+  it('pares a model rent draft back to a date and method present in the request', async () => {
+    const mockRent = () => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      status: 'completed', output: [{
+        type: 'function_call', name: 'draft_monthly_rents',
+        arguments: JSON.stringify({ dateToday: true, method: 'Transferencia' })
+      }]
+    })));
+    const ask = content => allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content }] });
+    mockRent();
+    expect((await ask('Registrá todos los alquileres del mes que me pagaron')).body.rentDraft)
+      .toEqual({ dateToday: false, method: null });
+    mockRent();
+    expect((await ask('Hoy me pagaron todos los alquileres del mes por transferencia, registralos')).body.rentDraft)
+      .toEqual({ dateToday: true, method: 'Transferencia' });
+    expect(app.locals.db.findAll('rentCollections', userId)).toHaveLength(0);
+  });
+
+  it('offers a reversal draft without accepting an invented record reference', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({
+      status: 'completed', output: [{
+        type: 'function_call', name: 'draft_secretary_undo', arguments: JSON.stringify({ target: 'Local inventado' })
+      }]
+    })));
+    const result = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: 'Eso quedó mal' }] });
+    expect(result.body.undoDraft).toEqual({ target: null });
+    expect(app.locals.db.findAll('activityLogs', userId).filter(row => row.actor === 'secretary')).toHaveLength(0);
   });
 
   it('creates exactly once after confirmation by the same session and lets Logs undo the exact asset', async () => {

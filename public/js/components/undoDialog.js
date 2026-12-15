@@ -30,7 +30,9 @@ const UndoDialog = {
   },
 
   // Sends the undo to the endpoint of the descriptor type.
-  async request(descriptor, reason) {
+  async request(descriptor, reason, fromSecretary = false) {
+    if (fromSecretary && descriptor.type === 'asset.secretary-create') return API.assets.undoSecretaryAssetFromChat(descriptor.assetId, reason);
+    if (fromSecretary && descriptor.type === 'rental.collection') return API.rentals.undoSecretaryCollection(descriptor.collectionId, reason);
     if (descriptor.type === 'asset.secretary-create') return API.assets.undoSecretaryAsset(descriptor.assetId, reason);
     if (descriptor.type === 'obligation.payment') return API.obligations.revertPayment(descriptor.obligationId, descriptor.occurrenceId, descriptor.transactionId, { reason });
     if (descriptor.type === 'obligation.resolution') return API.obligations.voidResolution(descriptor.obligationId, descriptor.occurrenceId, { reason, resolutionId: descriptor.resolutionId });
@@ -57,7 +59,7 @@ const UndoDialog = {
     return warning ? `${base}. La conciliación de la cuenta quedó pendiente de revisar` : base;
   },
 
-  open(descriptor, { onDone = null } = {}) {
+  open(descriptor, { onDone = null, fromSecretary = false } = {}) {
     const copy = this.TYPES[descriptor.type];
     if (!copy) return Promise.resolve(false);
     return new Promise(resolve => {
@@ -85,7 +87,7 @@ const UndoDialog = {
           if (!text) { showError(this.REASON_ERROR); return; }
           showError('');
           let result;
-          try { result = await this.request(descriptor, text); } catch (failure) { showError(failure.message); return; }
+          try { result = await this.request(descriptor, text, fromSecretary); } catch (failure) { showError(failure.message); return; }
           finish(true);
           Modal.hide();
           showToast(this.successMessage(descriptor, result));

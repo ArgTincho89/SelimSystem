@@ -460,8 +460,10 @@ const AssetsPage = {
     const notes = assisted ? null : this.addField(form, 'Notas', { value: asset?.notes || '', multiline: true });
 
     const confirmBox = create('div', { className: 'card', style: { display: 'none', padding: '10px', width: '100%' }, dataset: { saveConfirm: 'true' } });
-    const saveButton = create('button', { className: 'btn btn-primary', type: 'button', textContent: assisted ? 'Revisar inmueble' : editing ? 'Guardar cambios' : 'Crear bien' });
-    const footer = readOnly
+    const saveButton = create('button', { className: 'btn btn-primary', type: 'button', textContent: editing ? 'Guardar cambios' : 'Crear bien' });
+    const footer = assisted
+      ? create('p', { role: 'status', textContent: 'Secretario virtual está completando los datos del plan confirmado.' })
+      : readOnly
       ? create('div', {}, [create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Cerrar', onClick: () => Modal.hide() })])
       : create('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, [
         confirmBox,
@@ -470,12 +472,6 @@ const AssetsPage = {
         saveButton
       ]);
     on(saveButton, 'click', async () => {
-      if (assisted) {
-        const owner = ownerRows.querySelector('[data-owner-row]')._fields.select;
-        return this.confirmSecretaryAsset(assisted, form, () => ({
-          name: title.value.trim(), propertyKind: fields.propertyKind.value, ownerId: owner.value, location: fields.location.value.trim()
-        }));
-      }
       const payload = { type: typeControl.value, name: title.value.trim(), notes: notes.value.trim() };
       if (!payload.name) return showToast('El título es obligatorio', 'error');
       if (typeControl.value === 'movable') {
@@ -528,44 +524,35 @@ const AssetsPage = {
         this.render();
       } catch (error) { showToast(error.message, 'error'); }
     });
-    if (readOnly) form.querySelectorAll('input, select, textarea, button').forEach(control => { control.disabled = true; });
+    if (readOnly || assisted) form.querySelectorAll('input, select, textarea, button').forEach(control => { control.disabled = true; });
     if (readOnly && asset?.type === 'immovable' && asset.declaration) form.appendChild(create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Ver declaración de alquiler', onClick: () => RentalDeclarationModal.show(this, asset, { readOnly: true }) }));
     const modalTitle = readOnly ? 'Ver bien' : (editing ? 'Editar bien' : 'Nuevo bien');
     if (assisted) {
-      Modal.push(modalTitle, form, { footer, onClose: assisted.onClose });
-      AssistantDrive.set(title, assisted.name);
-      AssistantDrive.spot(title);
+      Modal.push(modalTitle, form, { footer });
+      return form;
     } else Modal.show(modalTitle, form, { footer });
   },
 
-  async confirmSecretaryAsset(assisted, form, readFields) {
-    if (!assisted.isActive() || !form.isConnected || assisted.saving) return;
-    const entered = readFields();
-    if (!entered.name || !entered.propertyKind || !entered.ownerId) {
-      return showToast('Completá el título, el tipo y el titular.', 'error');
-    }
-    assisted.saving = true;
+  async showSecretaryExecution(input) {
+    const form = this.showAssetModal(null, { secretary: true });
+    const drive = AssistantDrive;
+    const values = [
+      ['Título', input.name], ['Tipo de inmueble', input.propertyKind],
+      ['Titular', input.ownerId], ['Ubicación (opcional)', input.location]
+    ];
     try {
-      const preview = await API.assets.previewSecretaryAsset(entered);
-      if (!assisted.isActive() || !form.isConnected || JSON.stringify(entered) !== JSON.stringify(readFields())) return;
-      const { details } = preview;
-      const { confirmed } = await ConfirmDialog.open({
-        title: 'Confirmar alta del inmueble',
-        message: 'Voy a crear un inmueble activo en Bienes, sin cargar alquileres ni pagos. Podés deshacer el alta desde Logs si el bien sigue sin cambios ni registros asociados.',
-        details: [['Título', details.name], ['Tipo', details.propertyKind], ['Titular', details.owner], ['Ubicación', details.location]],
-        confirmLabel: 'Sí, crear inmueble', cancelLabel: 'Cambiar datos'
-      });
-      if (!confirmed || !assisted.isActive() || !form.isConnected) return;
-      if (JSON.stringify(entered) !== JSON.stringify(readFields())) return showToast('Los datos cambiaron. Volvé a revisarlos.', 'error');
-      const result = await API.assets.confirmSecretaryAsset(preview.proposalId);
-      if (form.isConnected && AssistantDrive.top()?.contains(form)) Modal.hide();
-      assisted.onSaved(result, details);
-      if (AssistantDrive.path() === '/assets') {
-        await this.render();
-        AssistantDrive.focus($$('[data-asset-id]').find(card => card.dataset.assetId === result.id));
+      for (const [label, value] of values) {
+        if (!form.isConnected) throw new Error('Se cerró el formulario. No se guardó el inmueble.');
+        const control = drive.field(form, label);
+        drive.set(control, value);
+        if (control.value !== value) throw new Error('Un dato del inmueble cambió. Revisá el plan antes de guardarlo.');
+        if (!drive.reduced()) await drive.sleep(180);
       }
-    } catch (error) { showToast(error.message, 'error'); }
-    finally { assisted.saving = false; }
+    } catch (error) {
+      if (drive.top()?.contains(form)) Modal.hide();
+      throw error;
+    }
+    return form;
   },
 
   legacyLines(asset) {

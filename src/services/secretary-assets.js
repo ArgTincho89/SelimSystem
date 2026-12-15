@@ -1,8 +1,18 @@
 const crypto = require('node:crypto');
 const assetKinds = require('./asset-kinds');
+const { createProposalStore } = require('./secretary-proposals');
 
-const drafts = new Map();
-const TTL = 10 * 60 * 1000;
+const proposals = createProposalStore();
+
+function choices(db, userId) {
+  return {
+    kinds: [...assetKinds.BUILT_IN, ...assetKinds.list(db, userId).map(item => [item.key, item.name])]
+      .map(([id, label]) => ({ id, label })),
+    owners: db.findAll('legalOwners', userId).filter(owner => (owner.roles || ['owner']).includes('owner'))
+      .map(owner => ({ id: owner.id, label: owner.name })).sort((a, b) => a.label.localeCompare(b.label, 'es')),
+    sampleAllowed: db.findUserById(userId)?.nombre === 'prueba123'
+  };
+}
 
 function preview(db, userId, input) {
   const name = typeof input?.name === 'string' ? input.name.trim() : '';
@@ -23,16 +33,7 @@ function preview(db, userId, input) {
 }
 
 function remember(sessionId, userId, input, draft) {
-  const now = Date.now();
-  for (const [id, item] of drafts) if (item.expires <= now || (item.sessionId === sessionId && !item.result)) drafts.delete(id);
-  const id = crypto.randomUUID();
-  drafts.set(id, { sessionId, userId, input, details: draft.details, expires: now + TTL });
-  return id;
-}
-
-function find(sessionId, userId, id) {
-  const draft = typeof id === 'string' && drafts.get(id);
-  return draft && draft.sessionId === sessionId && draft.userId === userId && draft.expires > Date.now() ? draft : null;
+  return proposals.remember(sessionId, userId, { input, details: draft.details });
 }
 
 function snapshot(db, userId, assetId) {
@@ -47,4 +48,4 @@ function canUndo(db, userId, undo) {
   return Boolean(undo?.snapshot && snapshot(db, userId, undo.assetId) === undo.snapshot);
 }
 
-module.exports = { preview, remember, find, snapshot, canUndo };
+module.exports = { choices, preview, remember, find: proposals.find.bind(proposals), discard: proposals.discard.bind(proposals), snapshot, canUndo };

@@ -2,6 +2,12 @@
 
 ## [Sin publicar]
 
+## [1.26.2] - 2026-12-15
+
+- Secretario virtual pide los datos del inmueble en el chat. Después de tu confirmación, abre el formulario, lo completa y lo guarda. Podés escribir o usar el micrófono mientras se prepara el alta.
+- Si cobraste todos los saldos de alquiler del mes en efectivo o por transferencia, podés registrarlos desde el chat. Antes de confirmar, revisá los importes por modalidad, la fecha y la cuenta de destino por moneda. Cada cobro queda identificado en Perfil → Logs.
+- Podés pedir en el chat que deshaga un alta o un cobro que hizo el Secretario. Te pide un motivo y confirmación. Logs distingue las reversiones hechas en el chat de las que hacés desde Perfil.
+
 ## [1.26.1] - 2026-12-15
 
 - Secretario virtual puede abrir el formulario de un inmueble, completar su nombre y crearlo después de que revises y confirmes el alta. Si el bien sigue sin cambios ni registros asociados, podés deshacer el alta desde el chat o desde Logs.

@@ -50,6 +50,7 @@ const ROUTES = [
   r('POST', '/assets/form', 'asset.create', 'Creaste el bien', 'crear un bien', 'asset', { join: '' }),
   r('POST', '/assets/secretary-confirm', 'asset.secretary-create', 'Secretario virtual creó el inmueble', 'crear un inmueble desde Secretario virtual', 'asset', { join: '' }),
   r('POST', '/assets/:id/secretary-undo', 'asset.secretary-undo', 'Deshiciste el alta del inmueble', 'deshacer el alta del inmueble', 'asset', { id: 'id', join: '' }),
+  r('POST', '/assets/:id/secretary-chat-undo', 'asset.secretary-chat-undo', 'Secretario virtual deshizo el alta del inmueble', 'deshacer el alta del inmueble desde Secretario virtual', 'asset', { id: 'id', join: '' }),
   r('PUT', '/assets/:id/form', 'asset.update', 'Modificaste el bien', 'modificar un bien', 'asset', { id: 'id', join: '' }),
   r('POST', '/assets/:id/ownerships', 'asset.ownership-add', 'Agregaste una titularidad al bien', 'agregar una titularidad a un bien', 'asset', { id: 'id', join: '' }),
   r('PATCH', '/assets/:id/ownerships/:ownershipId', 'asset.ownership-update', 'Modificaste una titularidad del bien', 'modificar una titularidad de un bien', 'asset', { id: 'id', join: '' }),
@@ -85,10 +86,12 @@ const ROUTES = [
   r('POST', '/rentals/declarations', 'rental.declaration-create', 'Declaraste el alquiler de', 'declarar un alquiler', 'declaration', { join: '' }),
   r('PUT', '/rentals/declarations/:id', 'rental.declaration-update', 'Modificaste el alquiler de', 'modificar un alquiler', 'declaration', { id: 'id', join: '' }),
   r('POST', '/rentals/collections/:id/reverse', 'rental.collection-undo', 'Deshiciste el cobro del alquiler', 'deshacer un cobro de alquiler', 'collection', { id: 'id', withAmount: true }),
+  r('POST', '/rentals/collections/:id/secretary-undo', 'rental.secretary-undo', 'Secretario virtual deshizo el cobro del alquiler', 'deshacer un cobro desde Secretario virtual', 'collection', { id: 'id', withAmount: true }),
   r('POST', '/rentals/collections/:id/allocations', 'rental.collection-allocate', 'Asignaste un cobro al alquiler', 'asignar un cobro a un alquiler', 'collection', { id: 'id' }),
   r('POST', '/rentals/collections/:id/cheque-cashed/undo', 'rental.cheque-undo', 'Deshiciste el cobro del cheque del alquiler', 'deshacer el cobro de un cheque de alquiler', 'collection', { id: 'id' }),
   r('POST', '/rentals/collections/:id/cheque-cashed', 'rental.cheque-cashed', 'Marcaste como cobrado el cheque del alquiler', 'marcar como cobrado un cheque de alquiler', 'collection', { id: 'id' }),
   r('POST', '/rentals/collections/month', 'rental.collection', 'Registraste el cobro del alquiler', 'registrar el cobro del alquiler', 'collection'),
+  r('POST', '/rentals/secretary-collect-confirm', 'rental.secretary-collect', 'Secretario virtual registró el cobro del alquiler', 'registrar los cobros del mes desde Secretario virtual', 'collection'),
   // Same request as above, selected by the route (res.locals.activityMeta.action) when a balance stays pending.
   r('POST', '/rentals/collections/month', 'rental.collection-partial', 'Registraste un cobro parcial del alquiler', 'registrar un cobro parcial del alquiler', 'collection'),
   r('POST', '/rentals/collections', 'rental.collection', 'Registraste el cobro del alquiler', 'registrar el cobro del alquiler', 'collection'),
@@ -115,7 +118,8 @@ const SKIPPED = [/^POST \/auth\/(register|login|logout|forgot-password|reset-pas
   // Help-assistant transcripts are support history, not user actions on their data.
   /^(POST|DELETE) \/help-chats(\/[^/]+)?$/,
   /^POST \/secretary\/(chat|transcriptions)$/,
-  /^POST \/assets\/secretary-preview$/];
+  /^POST \/assets\/secretary-(preview|discard)$/,
+  /^POST \/rentals\/secretary-collect-(preview|discard)$/];
 
 function assetNameOf(db, userId, assetId) {
   return assetId ? db.findById('assets', assetId, userId)?.name || '' : '';

@@ -318,6 +318,10 @@ function requireSecretary(req, res, next) {
   next();
 }
 
+router.get('/secretary-options', requireSecretary, (req, res) => {
+  res.set('Cache-Control', 'no-store').json(secretaryAssets.choices(req.app.locals.db, req.session.userId));
+});
+
 router.post('/secretary-preview', requireSecretary, (req, res) => {
   const db = req.app.locals.db;
   const userId = req.session.userId;
@@ -354,6 +358,11 @@ router.post('/secretary-confirm', requireSecretary, (req, res) => {
   res.locals.activityMeta.undo = { type: 'asset.secretary-create', assetId: asset.id, snapshot: secretaryAssets.snapshot(db, userId, asset.id) };
   ticket.result = { id: asset.id, name: asset.name };
   return res.status(201).json(ticket.result);
+});
+
+router.post('/secretary-discard', requireSecretary, (req, res) => {
+  secretaryAssets.discard(req.sessionID, req.session.userId, req.body?.proposalId);
+  res.json({ ok: true });
 });
 
 router.put('/:id/form', (req, res) => {
@@ -505,7 +514,7 @@ function deleteAsset(req, res) {
   res.json({ ok: true });
 }
 
-router.post('/:id/secretary-undo', requireSecretary, (req, res) => {
+function undoSecretaryAsset(req, res) {
   const db = req.app.locals.db;
   const userId = req.session.userId;
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
@@ -517,6 +526,12 @@ router.post('/:id/secretary-undo', requireSecretary, (req, res) => {
   }
   res.locals.activityNote = reason;
   return deleteAsset(req, res);
+}
+
+router.post('/:id/secretary-undo', requireSecretary, undoSecretaryAsset);
+router.post('/:id/secretary-chat-undo', requireSecretary, (req, res) => {
+  res.locals.activityMeta = { actor: 'secretary' };
+  return undoSecretaryAsset(req, res);
 });
 
 router.delete('/:id', deleteAsset);

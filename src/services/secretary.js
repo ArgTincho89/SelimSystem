@@ -1,5 +1,6 @@
 'use strict';
 
+const { TOOLS } = require('./secretary-action-catalog');
 const OPENAI = 'https://api.openai.com/v1';
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 const MAX_MESSAGES = 13;
@@ -11,7 +12,9 @@ const INSTRUCTIONS = `You are Secretario virtual in SelimSystem. Answer in Argen
 Speak warmly and plainly. Use one short question at a time and familiar names from the interface.
 Eduardo knows his finances. Help him follow one step at a time while he learns the screens.
 If Eduardo swears out of ordinary frustration, you may say "A ver, pelado, vamos despacio" once and offer a useful next step. Avoid jokes if he is worried or asks you to stop.
-If the user asks to create real estate and supplied its name, call draft_immovable with the exact name from their own words. Preserve all words, accents and prepositions. The app will offer to open the real form, let the user choose the type and holder and ask for confirmation before saving. If the name is missing, ask for it. Do not call the tool when the user only asks how to do it or wants to modify an existing asset.
+For a request to create real estate, or a correction or answer about a pending real estate draft in the conversation, call draft_immovable. Extract only new data supplied by the user. Preserve the title exactly, including prepositions and accents. Type and holder are their exact spoken labels. Use null for unchanged, unknown or omitted values, and empty location to clear an optional address when explicitly requested. For a request for made-up data only, set sample to true. The app gathers missing information in chat, verifies holder and type, displays an approval, then executes and shows the real form itself. Do not instruct the user to fill a form. Do not call the tool when the user only asks how to create an asset, wants to modify an existing saved asset, or is asking a general question.
+When the user explicitly says they received all outstanding rents for the current month and wants to record them, use draft_monthly_rents. This action is for the full outstanding balance of each modality of the current month only. Do not call it for a subset, mixed payment methods, a partial amount, cheques, an unspecified month, a prior month, or a question about how to collect. The app will ask permission to read the monthly records and ask for any missing data. Use dateToday only if they explicitly say hoy. Use Efectivo or Transferencia only when explicitly stated for all rent payments.
+If the user wants to undo a recent action of the Secretary, or says the last action was wrong, use draft_secretary_undo. Extract the exact record name when supplied by the user, or null for a reference like eso. The app will check for matching actions in the current conversation and ask for the reason and confirmation. A general question about undo and a suspected application defect are separate topics.
 For other operations, explain the manual steps or state the current limitation. You have no access to private records or execution outcomes. Never claim you opened a screen, saved, cancelled or undid an operation.
 Avisos shows configured reminders for owner and tenant obligations, rent by modality, cheques and adjustments. Check the record before assuming an item is settled.
 In Obligaciones the owner records their own payment. Resolver records a tenant payment, can leave a balance pending and does not debit the owner. In Alquileres distinguish registering rent, marking one cheque as cashed and updating a contract amount.
@@ -66,24 +69,42 @@ async function reply(input) {
     store: false,
     max_output_tokens: 900,
     parallel_tool_calls: false,
-    tools: [{
-      type: 'function',
-      name: 'draft_immovable',
-      description: 'Offer to open the real estate form and prefill only the name the user provided. This saves nothing.',
-      strict: true,
-      parameters: {
-        type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' } }
-      }
-    }]
+    tools: TOOLS
   });
   if (result.status !== 'completed') throw new Error('No completed answer');
+  const undo = result.output?.find(item => item.type === 'function_call' && item.name === 'draft_secretary_undo');
+  if (undo) {
+    const fields = JSON.parse(undo.arguments);
+    const candidate = typeof fields?.target === 'string' ? fields.target.trim().slice(0, 160) : '';
+    const target = candidate && input.at(-1).content.toLowerCase().includes(candidate.toLowerCase()) ? candidate : null;
+    return { text: 'Veamos qué acción querés deshacer.', undoDraft: { target } };
+  }
+  const rentAction = result.output?.find(item => item.type === 'function_call' && item.name === 'draft_monthly_rents');
+  if (rentAction) {
+    const fields = JSON.parse(rentAction.arguments);
+    const message = input.at(-1).content;
+    const dateToday = fields?.dateToday === true && /\bhoy\b/i.test(message);
+    const method = fields?.method === 'Efectivo' && /\befectivo\b/i.test(message) ? 'Efectivo'
+      : fields?.method === 'Transferencia' && /\btransferencia(?:s)?\b/i.test(message) ? 'Transferencia' : null;
+    return { text: 'Voy a preparar el registro de los alquileres de este mes.', rentDraft: { dateToday, method } };
+  }
   const action = result.output?.find(item => item.type === 'function_call' && item.name === 'draft_immovable');
   if (action) {
-    const { name } = JSON.parse(action.arguments);
-    const title = typeof name === 'string' ? name.trim() : '';
-    const saidByUser = input.some(message => message.role === 'user' && message.content.includes(title));
-    if (!title || title.length > 160 || !saidByUser) return { text: '¿Cómo querés que figure exactamente el nombre del inmueble?' };
-    return { text: `Puedo abrir el formulario para «${title}». Ahí elegimos el tipo y el titular. Te muestro el resumen antes de guardar.`, draft: { name: title } };
+    const fields = JSON.parse(action.arguments);
+    const draft = {};
+    for (const [key, limit] of Object.entries({ name: 160, kind: 50, owner: 160, location: 300 })) {
+      const value = typeof fields?.[key] === 'string' ? fields[key].trim() : null;
+      if (value && value.length <= limit) {
+        const original = input.findLast(message => message.role === 'user' && message.content.toLowerCase().includes(value.toLowerCase()));
+        if (original) {
+          const start = original.content.toLowerCase().indexOf(value.toLowerCase());
+          draft[key] = original.content.slice(start, start + value.length);
+        }
+      }
+    }
+    if (fields?.location === '' && /sin (?:la )?(?:ubicaci[oó]n|direcci[oó]n)|quit[aá] (?:la )?(?:ubicaci[oó]n|direcci[oó]n)/i.test(input.at(-1).content)) draft.location = '';
+    if (fields?.sample === true && /(?:al azar|fictici[oa]s?|de prueba|invent[aá])/i.test(input.at(-1).content)) draft.sample = true;
+    return { text: draft.name ? `Estoy preparando el alta de «${draft.name}» en el chat.` : 'Sigamos con el alta del inmueble.', draft };
   }
   const text = result.output?.filter(item => item.type === 'message')
     .flatMap(item => (item.content || []).filter(part => part.type === 'output_text' || part.type === 'refusal')

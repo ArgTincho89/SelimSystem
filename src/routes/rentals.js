@@ -10,10 +10,84 @@ const rentSchedule = require('../services/rent-schedule');
 const { parseReason, REASON_ERROR } = require('../services/reasons');
 const activityLog = require('../services/activity-log');
 const { formatDisplayDate } = require('../utils/date-format');
+const secretary = require('../services/secretary');
+const secretaryRent = require('../services/secretary-rent');
 
 const router = express.Router();
 router.use(requireAuth);
 router.use('/declarations', require('./rental-declarations'));
+
+function requireSecretary(req, res, next) {
+  const userId = req.session.userId;
+  res.set('Cache-Control', 'no-store');
+  if (!secretary.allowed(userId) || !req.app.locals.db.findUserById(userId)) {
+    return res.status(403).json({ error: 'Secretario virtual no está habilitado para esta cuenta.' });
+  }
+  next();
+}
+
+router.get('/secretary-month', requireSecretary, (req, res) => {
+  const data = secretaryRent.currentMonth(req.app.locals.db, req.session.userId);
+  // The chat only needs scope, date and account choices before the actual preview.
+  res.json({ today: data.today, period: data.period, count: data.rows.length, accounts: data.accounts, currencies: data.currencies });
+});
+
+router.post('/secretary-collect-preview', requireSecretary, (req, res) => {
+  const db = req.app.locals.db;
+  const userId = req.session.userId;
+  const prepared = secretaryRent.preview(db, userId, req.body);
+  if (prepared.error) return res.status(prepared.status || 400).json({ error: prepared.error });
+  const input = { period: req.body.period, date: req.body.date, method: req.body.method, accounts: { ...req.body.accounts } };
+  const proposalId = secretaryRent.remember(req.sessionID, userId, input, prepared);
+  return res.json({ proposalId, period: input.period, date: input.date, method: input.method, details: prepared.details, groupCount: prepared.groups.length });
+});
+
+router.post('/secretary-collect-confirm', requireSecretary, (req, res) => {
+  const db = req.app.locals.db;
+  const userId = req.session.userId;
+  const id = req.body?.proposalId;
+  const ticket = secretaryRent.find(req.sessionID, userId, id);
+  if (req.body?.confirmed !== true || !ticket) return res.status(409).json({ error: 'Volvé a revisar y confirmar los cobros.' });
+  res.locals.activityMeta = { actor: 'secretary' };
+  if (ticket.result) {
+    if (ticket.result.groups.some(group => !db.findById('rentCollectionGroups', group.id, userId) || db.findById('rentCollectionGroups', group.id, userId).reversedAt)) {
+      return res.status(409).json({ error: 'Ya se deshizo al menos un cobro de este conjunto. Volvé a consultar los saldos.' });
+    }
+    return res.json({ ...ticket.result, replayed: true });
+  }
+  const current = secretaryRent.preview(db, userId, ticket.input);
+  if (current.error || current.fingerprint !== ticket.prepared.fingerprint) {
+    return res.status(409).json({ error: current.error || 'Los vencimientos o las cuentas cambiaron. Revisá un nuevo resumen antes de cobrar.' });
+  }
+  const knownRoute = activityLog.ROUTES.find(item => item.action === 'rental.secretary-collect');
+  const batch = () => secretaryRent.resolveGroups(db, userId, current, id);
+  const result = rentCollections.createMonthlyBatch(db, userId, batch, saved => {
+    saved.filter(group => !group.replayed).forEach(group => {
+      const meta = activityLog.deriveMeta(db, userId, 'collection', group.id);
+      const label = activityLog.labelFor(db, userId, 'collection', group.id);
+      activityLog.append(db, userId, {
+        ...meta, actor: 'secretary', method: 'POST', route: knownRoute.pattern, action: knownRoute.action,
+        entityType: 'collection', entityId: group.id, entityLabel: label, outcome: 'success', statusCode: 201,
+        message: activityLog.buildMessage({ route: knownRoute, label, outcome: 'success' }),
+        undo: { type: 'rental.collection', collectionId: group.id }
+      });
+    });
+  });
+  if (result.error) return res.status(result.status || 400).json({ error: result.error });
+  ticket.result = { groups: result.value.map(group => ({
+    id: group.id, assetId: group.asset?.id, assetName: group.asset?.name,
+    lines: group.lines.map(line => ({
+      amount: line.amount, currency: line.currencyCode, modality: line.modality, account: line.accountName
+    }))
+  })) };
+  res.locals.activityHandled = true;
+  return res.status(201).json(ticket.result);
+});
+
+router.post('/secretary-collect-discard', requireSecretary, (req, res) => {
+  secretaryRent.discard(req.sessionID, req.session.userId, req.body?.proposalId);
+  res.json({ ok: true });
+});
 
 function contractResponse(db, userId, contract, throughDate) {
   const occurrenceEnd = contract.status === 'ended' ? (contract.endDate || ledger.localDateForUser(db, userId)) : throughDate;
@@ -351,7 +425,7 @@ router.get('/collections/:id/view', (req, res) => {
   res.json(detail);
 });
 
-router.post('/collections/:id/reverse', (req, res) => {
+function reverseCollection(req, res) {
   const db = req.app.locals.db;
   const userId = req.session.userId;
   const reason = parseReason((req.body || {}).reason);
@@ -359,8 +433,34 @@ router.post('/collections/:id/reverse', (req, res) => {
   const result = rentals.reverseCollection(db, userId, req.params.id, req.app.locals.documentStorage, reason);
   if (result.error) return res.status(result.status || 409).json({ error: result.error });
   res.locals.activityNote = reason;
-  if (result.deletedMirrorTransactionIds && result.deletedMirrorTransactionIds.length) res.locals.activityMeta = { facts: { details: ['también se eliminó el gasto espejo del inquilino'] } };
+  if (result.deletedMirrorTransactionIds && result.deletedMirrorTransactionIds.length) {
+    res.locals.activityMeta = { ...res.locals.activityMeta, facts: { details: ['también se eliminó el gasto espejo del inquilino'] } };
+  }
+  if (res.locals.activityMeta?.actor === 'secretary') {
+    const today = ledger.localDateForUser(db, userId);
+    result.pending = result.reopenedOccurrenceIds.map(id => db.findById('rentOccurrences', id, userId)).filter(Boolean)
+      .map(item => rentals.occurrenceView(db, userId, item, today))
+      .map(item => ({ amount: item.remainingAmount, modality: item.modality, date: item.date, currency: item.currencyCode }));
+  }
   res.json(result);
+}
+
+router.post('/collections/:id/reverse', reverseCollection);
+router.post('/collections/:id/secretary-undo', requireSecretary, (req, res) => {
+  const db = req.app.locals.db;
+  const userId = req.session.userId;
+  const entry = db.findAll('activityLogs', userId).find(item =>
+    item.actor === 'secretary' && item.outcome === 'success' && item.undo?.type === 'rental.collection' && item.undo.collectionId === req.params.id);
+  if (!entry) return res.status(409).json({ error: 'Ese cobro no está disponible para deshacer desde este chat.' });
+  res.locals.activityMeta = { actor: 'secretary' };
+  const detail = rentCollections.collectionDetail(db, userId, req.params.id);
+  if (detail) {
+    const transactions = new Set([...detail.transactionIds, ...detail.mirrorTransactionIds]);
+    if (db.findAll('documents', userId).some(item => transactions.has(item.transactionId))) {
+      return res.status(409).json({ error: 'El cobro tiene comprobantes asociados. Revisalos en Períodos antes de deshacerlo.' });
+    }
+  }
+  return reverseCollection(req, res);
 });
 
 router.post('/collections/:id/allocations', (req, res) => {

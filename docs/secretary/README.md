@@ -1,6 +1,6 @@
 # SelimSystem functional map for assisted use
 
-**Working tree reviewed on 15 December 2026 including local fixes on top of `8124c3f`.** Package version 1.26.0 plus changes listed under “Sin publicar”. This is an implementation inventory for a Spanish-speaking user who manages his own accounts and properties. Examples use fictional amounts. The inventory does not establish which revision is installed on a particular device.
+**Working tree reviewed on 15 December 2026 for version 1.26.2.** This is an implementation inventory for a Spanish-speaking user who manages his own accounts and properties. Examples use fictional amounts. The inventory does not establish which revision is installed on a particular device.
 
 The [regression register](findings.md) covers seven corrections and the rule for partial tenant payments. The [municipal bill walkthrough](plan.md#3-first-complete-scenario) shows how these rules affect future assisted actions. The initial [Secretario virtual instructions](agent-instructions.md) and [rehearsal cases](rehearsal.md) define the first trial in a separate test account.
 
@@ -11,7 +11,7 @@ The [regression register](findings.md) covers seven corrections and the rule for
 3. [Current help and undo](assistance.md) relates the executable cases to screens, writes and reversals. [All help branches](help.md) indexes every guided case and manual destination with the original Spanish wording.
 4. [HTTP operations](http.md) maps all mounted API operations to handlers, browser wrappers and activity codes. It includes API-only and compatibility paths.
 5. [Regression register](findings.md) separates corrected behavior from open decisions and review risks.
-6. [Proposed secretary and delivery plan](plan.md) defines the separate assistant, confirmation protocol, feedback and acceptance scenarios. The [chat pilot](integration.md) connects text and audio to the provider when configured. The pilot has no financial tools.
+6. [Proposed secretary and delivery plan](plan.md) defines the separate assistant, confirmation protocol, feedback and acceptance scenarios. The [chat integration](integration.md) covers text, audio and the two executable branches. The [action map](action-map.md) ties the full inventory to staged execution contracts.
 
 The primary evidence is the [navigation registry](../../public/js/app.js), [client](../../public/js/api.js), [server mounts](../../src/app.js), runner, HelpTree, routes, services and tests linked throughout. Historical references include the [functional document](../../Documento%20funcional.md), [specification](../functional-specification.md), [assistant guide](../ASISTENTE-CASUISTICAS.md), [design system](../DESIGN-SYSTEM.md) and [change history](../../CHANGELOG.md). Use current handlers for validation and live screen code for availability. For example, the older assistant guide omits the edit menu, and the [pending brief](../codex/NEXT-EVOLUTIVO.md) describes the earlier single rent alert. The current code already splits alerts by modality.
 
