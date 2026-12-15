@@ -472,21 +472,34 @@ function monthStatus(parts, date, today) {
   return date < today ? 'overdue' : 'pending';
 }
 
+function collectionMonthKey(contract, date) {
+  const rentalKey = contract.declarationId || `contract:${contract.id}`;
+  return `${rentalKey}|${monthDate(date)}`;
+}
+
+// A settled or cancelled early line must not make a later outstanding line overdue.
+function collectionDueDate(parts) {
+  const open = parts.filter(part => part.status !== 'cancelled' && part.remainingMinor > 0);
+  return (open.length ? open : parts).map(part => part.date).sort()[0];
+}
+
 /**
- * Groups occurrence views into declaration months (same declaration, same due date). A legacy
- * contract without declaration is a one-part month. The month is collected only when every
- * non-cancelled part is collected.
+ * Collection groups span a calendar month. Schedules and history can still group by due date.
+ * A legacy contract without a declaration belongs to its own group.
  */
-function monthViews(occurrenceViews, today) {
+function monthViews(occurrenceViews, today, { byCalendarMonth = false } = {}) {
   const groups = new Map();
   occurrenceViews.filter(item => !item.cancelled && item.status !== 'cancelled').forEach(item => {
     const declarationKey = item.contract?.declarationId || `contract:${item.contractId}`;
-    const key = `${declarationKey}|${item.date}`;
-    if (!groups.has(key)) groups.set(key, { key, declarationId: item.contract?.declarationId || null, assetId: item.contract?.assetId || null, date: item.date, period: item.period, parts: [] });
-    groups.get(key).parts.push(item);
+    const monthKey = collectionMonthKey(item.contract || { id: item.contractId }, item.date);
+    const key = byCalendarMonth ? monthKey : `${declarationKey}|${item.date}`;
+    if (!groups.has(key)) groups.set(key, { key, monthKey, declarationId: item.contract?.declarationId || null, assetId: item.contract?.assetId || null, date: item.date, period: monthDate(item.date), parts: [] });
+    const group = groups.get(key);
+    group.parts.push(item);
   });
   return [...groups.values()].map(month => {
-    month.parts.sort((a, b) => MODALITIES.indexOf(a.modality) - MODALITIES.indexOf(b.modality));
+    month.date = collectionDueDate(month.parts);
+    month.parts.sort((a, b) => MODALITIES.indexOf(a.modality) - MODALITIES.indexOf(b.modality) || a.date.localeCompare(b.date));
     const totals = new Map();
     month.parts.forEach(part => {
       const row = totals.get(part.currencyCode) || { currencyCode: part.currencyCode, rentMinor: 0, paidMinor: 0, remainingMinor: 0 };
@@ -497,7 +510,7 @@ function monthViews(occurrenceViews, today) {
       ...month, status: monthStatus(month.parts, month.date, today),
       totals: [...totals.values()].map(row => ({ ...row, rentAmount: ledger.fromMinorUnits(row.rentMinor, row.currencyCode), paidAmount: ledger.fromMinorUnits(row.paidMinor, row.currencyCode), remainingAmount: ledger.fromMinorUnits(row.remainingMinor, row.currencyCode) })),
       parts: month.parts.map(part => ({
-        occurrenceId: part.id, contractId: part.contractId, modality: part.modality, currencyCode: part.currencyCode, status: part.status,
+        occurrenceId: part.id, contractId: part.contractId, date: part.date, modality: part.modality, currencyCode: part.currencyCode, status: part.status,
         rentMinor: part.rentMinor, paidMinor: part.paidMinor, remainingMinor: part.remainingMinor, ivaPercent: part.ivaPercent ?? null,
         rentAmount: part.rentAmount, paidAmount: part.paidAmount, remainingAmount: part.remainingAmount, tenantIds: part.contract?.tenantIds || [],
         collectionIds: [...new Set(part.allocations.map(item => item.collectionId))]
@@ -625,7 +638,7 @@ function rentAlerts(db, userId, { today, leadDays = 5, expiryDays = 30, adjustme
         items.push({
           contractId: contract.id, assetId: contract.assetId, tenantIds: contract.tenantIds || [],
           modality: part.modality, type: 'rent_due', id: `rent:contract:${contract.id}:${month.date}`,
-          date: month.date, period: month.period, monthKey: month.key, declarationId: month.declarationId,
+          date: month.date, period: month.period, monthKey: month.monthKey, declarationId: month.declarationId,
           rentOccurrenceId: String(part.occurrenceId).startsWith('virtual:') ? null : part.occurrenceId,
           amountMinor: part.remainingMinor, amount: part.remainingAmount, expectedAmount: part.rentAmount, currencyCode: part.currencyCode,
           status: month.date < today ? 'overdue' : part.status
@@ -649,6 +662,6 @@ module.exports = {
   rentAlerts,
   CONTRACT_TYPES, CONTRACT_STATES, PERIODICITIES, CONDITION_METHODS, validDate, hash,
   validateContract, conditionsFor, applyCondition, planCondition, previewCondition, generateOccurrences, occurrenceView, retroDueDates, RETRO_DUE_DATES,
-  validateAllocations, collectionView, reverseCollection, intervalMonths, classifyCollection, monthViews,
+  validateAllocations, collectionView, reverseCollection, intervalMonths, classifyCollection, collectionMonthKey, collectionDueDate, monthViews,
   CONTRACT_KINDS, MODALITIES, KIND_BY_MODALITY, modalityOf, grossMinor, decimalScaled, activeContractsFor, activeContractFor, hasOccurrences, afterContractWrite, cancelUnpaidOccurrences
 };

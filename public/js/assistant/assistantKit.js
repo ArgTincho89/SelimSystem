@@ -279,7 +279,8 @@ const AssistantInverse = {
       return txId ? { label: 'revertir el pago registrado', run: () => API.obligations.revertPayment(p[1], p[3], txId, why) } : null;
     }
     if (method === 'POST' && p[0] === 'obligations' && p[2] === 'occurrences' && p[4] === 'resolution') {
-      return { label: 'anular la resolución del inquilino', run: () => API.obligations.voidResolution(p[1], p[3], why) };
+      const resolutionId = result?.resolution?.id;
+      return resolutionId ? { label: 'anular la resolución del inquilino', run: () => API.obligations.voidResolution(p[1], p[3], { ...why, resolutionId }) } : null;
     }
     if (method === 'POST' && p[0] === 'rentals' && p[1] === 'collections' && (p.length === 2 || p[2] === 'month')) {
       return result && result.id ? { label: 'deshacer el cobro del alquiler', run: () => API.rentals.reverseCollection(result.id, why) } : null;

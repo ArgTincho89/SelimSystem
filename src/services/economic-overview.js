@@ -439,22 +439,13 @@ function addToMap(map, currency, minor) {
   map[currency] = (map[currency] || 0) + minor;
 }
 
-function resolutionState(occurrence, resolution) {
-  if (!resolution) return { status: 'none', amountMinor: null };
-  const tenantDueMinor = ledger.toMinorUnits(occurrence.tenantDueAmount, occurrence.currencyCode);
-  const amountMinor = Number.isSafeInteger(resolution.amountMinor) ? resolution.amountMinor : null;
-  const partial = amountMinor !== null && tenantDueMinor && amountMinor < tenantDueMinor;
-  return { status: partial ? 'partial' : 'resolved', amountMinor };
-}
-
 /**
  * One obligation occurrence as a monthly-view row: amounts, documents (occurrence, payment and
  * resolution receipts) and payments. Shared by the monthly view and the obligation history.
  */
 function obligationRow(db, userId, obligation, item, allDocuments) {
-  const state = resolutionState(item, item.resolution);
   const paymentIds = new Set(item.paymentIds || []);
-  const resolutionDocIds = new Set(item.resolution?.documentIds || []);
+  const resolutionDocIds = new Set((item.resolutions || []).flatMap(receipt => receipt.documentIds || []));
   const rowDocuments = allDocuments.filter(doc => doc.occurrenceId === item.id || paymentIds.has(doc.transactionId) || resolutionDocIds.has(doc.id))
     .map(doc => ({ id: doc.id, title: doc.title, fileName: doc.fileName, contentType: doc.contentType, mimeType: doc.contentType }));
   const rowPayments = (item.paymentIds || []).map(id => db.findById('transactions', id, userId)).filter(Boolean).map(tx => ({
@@ -469,7 +460,8 @@ function obligationRow(db, userId, obligation, item, allDocuments) {
     status: item.status, currencyCode: item.currencyCode,
     documentIds: allDocuments.filter(doc => doc.occurrenceId === item.id).map(doc => doc.id),
     documents: rowDocuments, payments: rowPayments, resolvedAt: item.resolution?.resolvedAt || null,
-    resolutionStatus: state.status, resolutionAmountMinor: state.amountMinor
+    resolutionStatus: !item.resolution ? 'none' : item.tenantRemainingAmount > 0 ? 'partial' : 'resolved',
+    resolutionAmountMinor: item.resolution ? item.tenantPaidMinor : null
   };
 }
 
@@ -527,7 +519,9 @@ function monthlyView(db, userId, asset, options = {}) {
       dateOf.set(`occurrenceId:${item.id}`, item.date);
       const bucket = byMonth.get(item.date.slice(0, 7));
       bucket.obligations.push(obligationRow(db, userId, obligation, item, allDocuments));
-      if (item.resolution?.notes) bucket.notes.push(`${item.title || obligation.title}: ${item.resolution.notes}`);
+      for (const receipt of item.resolutions || []) {
+        if (receipt.notes) bucket.notes.push(`${item.title || obligation.title}: ${receipt.notes}`);
+      }
     });
   });
 

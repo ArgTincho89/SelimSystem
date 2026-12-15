@@ -16,7 +16,7 @@ function listOptions(query) {
 function responseFor(db, userId, obligation, options) {
   const occurrences = obligations.occurrencesFor(db, userId, obligation, options);
   const today = ledger.localDateForUser(db, userId);
-  const actionable = occurrences.filter(item => item.status !== 'cancelled' && item.remainingAmount > 0);
+  const actionable = occurrences.filter(item => item.status !== 'cancelled' && (item.remainingAmount > 0 || item.tenantRemainingAmount > 0));
   const provider = obligation.providerEntityId ? db.findById('legalOwners', obligation.providerEntityId, userId) : null;
   return {
     ...obligation,
@@ -52,7 +52,8 @@ router.get('/', (req, res) => {
     if (!req.query.status) return true;
     if (req.query.status === 'active' || req.query.status === 'cancelled') return item.status === req.query.status;
     if (req.query.status === 'pending') return item.occurrences.some(occurrence => ['expected', 'confirmed', 'partial'].includes(occurrence.status));
-    return item.occurrences.some(occurrence => occurrence.status === req.query.status);
+    return item.occurrences.some(occurrence => occurrence.status === req.query.status
+      || (req.query.status === 'partial' && occurrence.status === 'overdue' && occurrence.tenantPaidMinor > 0 && occurrence.tenantRemainingAmount > 0));
   });
   res.json(rows);
 });
@@ -227,7 +228,12 @@ router.post('/:id/occurrences/:occurrenceId/resolution', (req, res) => {
     amount: ledger.fromMinorUnits(result.resolution.amountMinor, result.resolution.currencyCode), currencyCode: result.resolution.currencyCode, tenantIds: [result.resolution.tenantEntityId],
     undo: { type: 'obligation.resolution', obligationId: obligation.id, occurrenceId: occurrence.id, resolutionId: result.resolution.id }
   });
-  res.status(201).json({ resolution: result.resolution, occurrence: obligations.occurrenceView(db, userId, occurrence, ledger.localDateForUser(db, userId)) });
+  const view = obligations.occurrenceView(db, userId, occurrence, ledger.localDateForUser(db, userId));
+  if (view.tenantRemainingAmount > 0) {
+    res.locals.activityMeta.action = 'obligation.resolve-partial';
+    res.locals.activityMeta.facts.details = [`saldo pendiente del inquilino: ${view.currencyCode} ${activityLog.formatAmount(view.tenantRemainingAmount)}`];
+  }
+  res.status(201).json({ resolution: result.resolution, occurrence: view });
 });
 
 router.delete('/:id/occurrences/:occurrenceId/resolution', (req, res) => {
@@ -236,7 +242,7 @@ router.delete('/:id/occurrences/:occurrenceId/resolution', (req, res) => {
   const obligation = db.findById('obligations', req.params.id, userId);
   const occurrence = db.findById('obligationOccurrences', req.params.occurrenceId, userId);
   if (!obligation || !occurrence || occurrence.obligationId !== obligation.id) return res.status(404).json({ error: 'Ocurrencia no encontrada' });
-  const result = obligations.voidResolution(db, userId, occurrence, (req.body || {}).reason);
+  const result = obligations.voidResolution(db, userId, occurrence, req.body?.reason, req.body?.resolutionId);
   if (result.error) return res.status(result.status || 400).json({ error: result.error });
   res.locals.activityNote = result.resolution.voidReason;
   res.locals.activityMeta = activityLog.obligationMeta(db, userId, obligation, occurrence, {

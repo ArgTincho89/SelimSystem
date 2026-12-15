@@ -208,6 +208,7 @@ describe('General finance associations and recoveries', () => {
     expect(created.status).toBe(201);
 
     const input = { amount: 30, accountId, date: today, idempotencyKey: 'finance-recovery-part-one' };
+    const recoveryLogCount = db.findAll('activityLogs', userId).filter(item => item.action === 'finance.recovery' && item.outcome === 'success').length;
     const first = await agent.post(`/api/finance/claims/${created.body.id}/recoveries`).send(input);
     const replay = await agent.post(`/api/finance/claims/${created.body.id}/recoveries`).send(input);
     const differentReplay = await agent.post(`/api/finance/claims/${created.body.id}/recoveries`).send({ ...input, amount: 31 });
@@ -221,6 +222,7 @@ describe('General finance associations and recoveries', () => {
 
     expect(first.status).toBe(201);
     expect(replay.status).toBe(200);
+    expect(db.findAll('activityLogs', userId).filter(item => item.action === 'finance.recovery' && item.outcome === 'success')).toHaveLength(recoveryLogCount + 1);
     expect(replay.body.recoveries).toHaveLength(1);
     expect(differentReplay.status).toBe(409);
     expect(overRecovery.status).toBe(400);

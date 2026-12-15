@@ -48,11 +48,11 @@ Leyenda de **Deshacer**: ✅ se deshace con la inversa indicada · ⛔ final (se
 | Caso | Pantalla / ventana | Filtro | Preguntas | Deshacer |
 |---|---|---|---|---|
 | Pagar una cuenta | Obligaciones (filtradas por bien) → **Registrar pago** | Bienes, obligaciones y vencimientos con algo por pagar a cargo del titular | Bien; obligación; vencimiento; importe (sugiere lo que falta); cuenta (sugerida primero); fecha; categoría; nota (sugerida) | ✅ revertir pago |
-| El inquilino pagó una cuenta | → **Resolver obligación pagada por el inquilino** | Vencimientos con parte del inquilino sin resolver | Bien; obligación; vencimiento; inquilino; importe; fecha; nota | ✅ anular resolución |
+| El inquilino pagó todo o parte de una cuenta | → **Resolver obligación pagada por el inquilino** | Vencimientos con saldo del inquilino | Bien, obligación, vencimiento, inquilino, importe de este pago, fecha y nota. Si queda saldo, se puede repetir con el próximo pago | ✅ anular solo ese pago |
 | Agregar una obligación | → **Nueva obligación** | Todos los bienes + "Ningún bien" | Bien; nombre; tipo; proveedor; frecuencia; primer vencimiento; moneda; importe estimado; responsable | ✅ quitar la obligación |
 | Ver las cuentas de un bien | Obligaciones filtradas | Todos los bienes + "Todas" | Bien | — |
 | Revertir un pago mal cargado | → **Revertir pago** | Vencimientos con pagos | Bien; obligación; vencimiento; pago (si hay varios); motivo | ⛔ |
-| Anular lo que pagó el inquilino | → **Anular resolución** | Vencimientos resueltos | Bien; obligación; vencimiento; motivo | ⛔ |
+| Anular lo que pagó el inquilino | → **Anular resolución** | Vencimientos con pagos vigentes del inquilino | Bien, obligación, vencimiento, pago por fecha e importe y motivo | ⛔ |
 | Cancelar un vencimiento | Botón **Cancelar** de la fila | Vencimientos sin pagos | Bien; obligación; vencimiento | ⛔ |
 
 ### Dinero que entró o salió (Inicio)
@@ -98,7 +98,7 @@ Cada caso también aparece en el menú de su tema (columna "Menú"). Todos son �
 | Eliminar un alquiler terminado | Alquileres e inquilinos | Histórico de alquileres → **Eliminar** | Inmuebles con alquileres que el servidor marca como eliminables (terminados y sin cobros) | Hay que deshacer antes sus cobros |
 | Eliminar una obligación | Pagar impuestos, servicios y expensas | Obligaciones → tarjeta → **Eliminar** | Obligaciones activas | — (se cancela; el historial de pagos se conserva) |
 | Eliminar una cuenta | Personas, cuentas y categorías | Configuración → Cuentas → **Eliminar** | No principal, sin sub-cuentas y sin movimientos | "Solo se pueden eliminar físicamente cuentas no principales y sin movimientos" (usar **Archivar**) |
-| Eliminar una categoría | Personas, cuentas y categorías | Configuración → Categorías → 🗑️ | Todas | "No se puede eliminar: tiene transacciones asociadas" |
+| Eliminar una categoría | Personas, cuentas y categorías | Configuración → Categorías → 🗑️ | Todas | El servidor impide borrar categorías con subcategorías o utilizadas en movimientos, comisiones, proveedores, obligaciones, metas o planes de cuotas |
 | Eliminar una transferencia | Anotar dinero que entró o salió | Configuración → Cuentas → transferencia → **Eliminar** | Las 30 más recientes | — |
 | Borrar un movimiento mal cargado | Anotar dinero que entró o salió | Detalle de la transacción → **Eliminar** | Ver arriba | — |
 
@@ -110,8 +110,8 @@ Cada caso también aparece en el menú de su tema (columna "Menú"). Todos son �
 |---|---|
 | Vencimiento próximo, vencido o pago parcial | Pagar una cuenta (bien, obligación y vencimiento preseleccionados) |
 | Obligación a cargo del inquilino | El inquilino pagó una cuenta |
-| Alquiler por cobrar | Cobrar el alquiler de un mes (propiedad y mes preseleccionados) |
-| Cheque de alquiler por cobrar | Marcar cheque como cobrado (✅ volver a pendiente) |
+| Alquiler por cobrar | Cobrar el alquiler de un mes con el vencimiento del aviso preseleccionado. Se admiten modalidades con días distintos del mismo mes y declaración |
+| Cheque de alquiler por cobrar | Marcar solo ese cheque como cobrado (✅ volver a pendiente sin modificar los demás) |
 | Cuota con cheque por confirmar | Confirmar imputación (✅ volver a pendiente de confirmar) |
 | Comprobante pendiente, contrato por vencer, ajuste próximo, cuota de tarjeta, cuota de crédito, saldo insuficiente | Explicación de qué hacer y botón del aviso marcado |
 

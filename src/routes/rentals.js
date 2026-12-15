@@ -57,16 +57,18 @@ router.get('/', (req, res) => {
   res.json(rows);
 });
 
-// Declaration months (all modalities of the same due date) with per-part status and collection ids.
+// Declaration months with each modality's due date, status and collection ids.
 router.get('/months', (req, res) => {
   const db = req.app.locals.db;
   const userId = req.session.userId;
   const assetId = req.query.assetId;
   if (assetId && !db.findById('assets', assetId, userId)) return res.status(400).json({ error: 'El inmueble no es válido' });
+  if (req.query.to && !rentals.validDate(req.query.to)) return res.status(400).json({ error: 'El período de consulta no es válido' });
   const today = ledger.localDateForUser(db, userId);
+  const through = rentSchedule.lastDayOf(upperDate(db, userId, req.query.to).slice(0, 7));
   const views = db.findAll('rentalContracts', userId).filter(item => (!assetId || item.assetId === assetId) && item.status !== 'draft')
-    .flatMap(item => contractResponse(db, userId, item, upperDate(db, userId, req.query.to)).occurrences);
-  res.json(rentals.monthViews(views, today).reverse());
+    .flatMap(item => contractResponse(db, userId, item, through).occurrences);
+  res.json(rentals.monthViews(views, today, { byCalendarMonth: true }).reverse());
 });
 
 // "Próximos vencimientos" and "Pagos atrasados" of one property (rent months and owner obligations).
@@ -338,6 +340,7 @@ router.post('/collections/:id/cheque-cashed/undo', (req, res) => {
   const result = rentCollections.setChequeCashed(db, userId, req.params.id, false);
   if (result.error) return res.status(result.status).json({ error: result.error });
   res.locals.activityNote = reason;
+  res.locals.activityMeta = { facts: { amounts: result.value.collections.map(item => ({ amount: item.amount, currencyCode: item.currencyCode })) } };
   res.json({ id: result.value.id, collectionIds: result.value.collectionIds, cashedAt: null });
 });
 

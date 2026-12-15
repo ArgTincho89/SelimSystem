@@ -148,12 +148,17 @@ describe('Evolutivo 14 paying a due date from the transaction form', () => {
   it('replays the same idempotency key instead of paying twice', async () => {
     const { obligation, occurrence } = await createObligation();
     const body = { monto: 30, obligationPayment: { occurrenceId: occurrence.id, idempotencyKey: 'e14-replay-key-123' } };
+    const logCountBefore = db.findAll('activityLogs', userId).length;
     const first = await expense(occurrence, body);
     expect(first.status).toBe(201);
+    expect(db.findAll('activityLogs', userId)).toHaveLength(logCountBefore + 1);
     const replay = await expense(occurrence, body);
     expect(replay.status).toBe(200);
     expect(replay.body).toMatchObject({ id: first.body.id, replayed: true });
+    expect(db.findAll('activityLogs', userId)).toHaveLength(logCountBefore + 1);
     expect((await expense(occurrence, { ...body, monto: 31 })).status).toBe(409);
+    expect(db.findAll('activityLogs', userId)).toHaveLength(logCountBefore + 2);
+    expect(latestLog()).toMatchObject({ outcome: 'failure', route: '/transactions' });
     expect(await occurrenceOf(obligation, occurrence)).toMatchObject({ totalPaid: 30 });
   });
 

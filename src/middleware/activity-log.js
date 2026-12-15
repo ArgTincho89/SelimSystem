@@ -2,7 +2,7 @@ const activityLog = require('../services/activity-log');
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-// Records one audit entry per authenticated write request on 'finish'. It never alters the response:
+// Records one audit entry per authenticated write action on 'finish'. Recognized idempotent replays are omitted:
 // every failure is swallowed and reported to the console only. Bodies, queries and headers are never read:
 // routes pass structured context through res.locals.activityMeta instead.
 function activityLogMiddleware(req, res, next) {
@@ -14,14 +14,17 @@ function activityLogMiddleware(req, res, next) {
     const db = req.app.locals.db;
     const context = activityLog.resolveContext(db, userId, req.method, path);
     let createdId = null;
+    let replayed = false;
     const originalJson = res.json.bind(res);
     res.json = body => {
       if (body && typeof body.id === 'string') createdId = body.id;
+      if (body && body.replayed === true) replayed = true;
       return originalJson(body);
     };
     res.on('finish', () => {
       try {
         const outcome = res.statusCode < 400 ? 'success' : 'failure';
+        if (outcome === 'success' && replayed) return;
         const entityId = context.entityId || (outcome === 'success' ? createdId : null);
         let label = context.entityLabel || (entityId ? activityLog.labelFor(db, userId, context.route && context.route.entityType, entityId) : '');
         // Structured context (success only): derived from the entity, refined by what the route knows via res.locals.activityMeta.

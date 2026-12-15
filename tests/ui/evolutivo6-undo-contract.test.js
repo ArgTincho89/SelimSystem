@@ -60,11 +60,11 @@ describe('Evolutivo 6 UndoDialog and mandatory notes UI contract', () => {
 
     it('dispatches a resolution to DELETE .../resolution with the reason', async () => {
       const { API, open } = setupDialog();
-      const dialog = open({ type: 'obligation.resolution', obligationId: 'o1', occurrenceId: 'occ1' });
+      const dialog = open({ type: 'obligation.resolution', obligationId: 'o1', occurrenceId: 'occ1', resolutionId: 'r1' });
       dialog.reason.value = 'Error de carga';
       dialog.confirm.click();
       await flush();
-      expect(API.obligations.voidResolution).toHaveBeenCalledWith('o1', 'occ1', { reason: 'Error de carga' });
+      expect(API.obligations.voidResolution).toHaveBeenCalledWith('o1', 'occ1', { reason: 'Error de carga', resolutionId: 'r1' });
     });
 
     it('dispatches every collection (group or single) to the reverse endpoint once and reports a reset reconciliation', async () => {
@@ -166,7 +166,7 @@ describe('Evolutivo 6 UndoDialog and mandatory notes UI contract', () => {
     it('offers a single "Deshacer" for a paid obligation, a resolved obligation and a collected rent', () => {
       const { AssetHistory } = setup();
       const paid = { kind: 'obligation', concept: 'Impuesto', actions: ['revert'], refs, payments: [{ transactionId: 't1', revertible: true }] };
-      const resolved = { kind: 'obligation', concept: 'Expensas', actions: ['unresolve'], refs, payments: [] };
+      const resolved = { kind: 'obligation', concept: 'Expensas', actions: ['unresolve'], refs, payments: [], resolutions: [{ id: 'r1', amount: 10, resolvedAt: '2026-12-01', notes: 'ok' }], currencyCode: 'ARS' };
       const rent = { kind: 'rent', concept: 'Alquiler', actions: ['collect', 'undo-collect'], refs: { collectionIds: ['c1'] }, payments: [] };
       [paid, resolved, rent].forEach(row => expect(AssetHistory.undoButtons(row, jest.fn()).map(button => button.textContent)).toEqual(['Deshacer']));
     });
@@ -180,9 +180,9 @@ describe('Evolutivo 6 UndoDialog and mandatory notes UI contract', () => {
     it('opens the UndoDialog with the matching descriptor', () => {
       const { AssetHistory, UndoDialog } = setup();
       const afterDone = jest.fn();
-      const [resolution] = AssetHistory.undoButtons({ kind: 'obligation', concept: 'Expensas', actions: ['unresolve'], refs, payments: [] }, afterDone);
+      const [resolution] = AssetHistory.undoButtons({ kind: 'obligation', concept: 'Expensas', actions: ['unresolve'], refs, payments: [], resolutions: [{ id: 'r1', amount: 10, resolvedAt: '2026-12-01', notes: 'ok' }], currencyCode: 'ARS' }, afterDone);
       resolution.click();
-      expect(UndoDialog.open).toHaveBeenLastCalledWith({ type: 'obligation.resolution', obligationId: 'o1', occurrenceId: 'occ1' }, { onDone: afterDone });
+      expect(UndoDialog.open).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'obligation.resolution', obligationId: 'o1', occurrenceId: 'occ1', resolutionId: 'r1' }), { onDone: afterDone });
       const [collection] = AssetHistory.undoButtons({ kind: 'rent', concept: 'Alquiler', actions: ['undo-collect'], refs: { collectionIds: ['c1', 'c2'] }, payments: [] }, afterDone);
       collection.click();
       expect(UndoDialog.open).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'rental.collection', collectionIds: ['c1', 'c2'] }), { onDone: afterDone });

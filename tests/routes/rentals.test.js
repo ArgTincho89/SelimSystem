@@ -89,8 +89,10 @@ describe('Rental contracts, expected rent periods, and collections', () => {
       ]
     };
     expect((await agent.post('/api/rentals/collections').send({ ...collectionInput, amount: 100, idempotencyKey: 'underfunded-rent-collection' })).status).toBe(400);
+    const collectionLogCount = db.findAll('activityLogs', userId).filter(item => item.action === 'rental.collection' && item.outcome === 'success').length;
     const collected = await agent.post('/api/rentals/collections').send(collectionInput);
     expect(collected.status).toBe(201);
+    expect(db.findAll('activityLogs', userId).filter(item => item.action === 'rental.collection' && item.outcome === 'success')).toHaveLength(collectionLogCount + 1);
     expect(collected.body.allocatedAmount).toBe(125);
     expect(collected.body.unappliedAmount).toBe(25);
     const incomeRows = db.findAll('transactions', userId).filter(item => item.rentCollectionId === collected.body.id);
@@ -98,6 +100,7 @@ describe('Rental contracts, expected rent periods, and collections', () => {
     expect(incomeRows[0]).toMatchObject({ tipo: 'income', monto: 150, amountMinor: 15000 });
     const allocationCount = db.findAll('rentCollectionAllocations', userId).filter(item => item.collectionId === collected.body.id).length;
     expect((await agent.post('/api/rentals/collections').send(collectionInput)).body.replayed).toBe(true);
+    expect(db.findAll('activityLogs', userId).filter(item => item.action === 'rental.collection' && item.outcome === 'success')).toHaveLength(collectionLogCount + 1);
     expect(db.findAll('transactions', userId).filter(item => item.rentCollectionId === collected.body.id)).toHaveLength(1);
     expect(db.findAll('rentCollectionAllocations', userId).filter(item => item.collectionId === collected.body.id)).toHaveLength(allocationCount);
     const marchBeforeRemainder = (await agent.get(`/api/rentals/${created.body.id}`)).body.occurrences.find(item => item.date === '2025-03-01');
@@ -109,12 +112,14 @@ describe('Rental contracts, expected rent periods, and collections', () => {
       idempotencyKey: 'apply-rent-remainder-2025', allocations: [{ occurrenceId: secondOccurrence.id, amount: 25 }]
     });
     expect(applied.status).toBe(201);
+    const allocationLogCount = db.findAll('activityLogs', userId).filter(item => item.action === 'rental.collection-allocate' && item.outcome === 'success').length;
     expect(applied.body.allocatedAmount).toBe(150);
     expect(applied.body.unappliedAmount).toBe(0);
     expect(applied.body.allocations.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(15000);
     expect((await agent.post(`/api/rentals/collections/${collected.body.id}/allocations`).send({
       idempotencyKey: 'apply-rent-remainder-2025', allocations: [{ occurrenceId: secondOccurrence.id, amount: 25 }]
     })).body.replayed).toBe(true);
+    expect(db.findAll('activityLogs', userId).filter(item => item.action === 'rental.collection-allocate' && item.outcome === 'success')).toHaveLength(allocationLogCount);
     const marchAfterRemainder = (await agent.get(`/api/rentals/${created.body.id}`)).body.occurrences.find(item => item.date === '2025-03-01');
     expect(marchAfterRemainder).toMatchObject({ status: 'partially_collected', paidAmount: 50, remainingAmount: 50 });
     expect(db.findAll('transactions', userId).filter(item => item.rentCollectionId === collected.body.id)).toHaveLength(1);

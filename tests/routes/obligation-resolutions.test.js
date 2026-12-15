@@ -31,6 +31,8 @@ describe('Tenant obligation resolutions', () => {
   }
 
   const resolveUrl = (obligation, occurrence) => `/api/obligations/${obligation.id}/occurrences/${occurrence.id}/resolution`;
+  const voidReceipt = (obligation, occurrence, resolutionId) =>
+    agent.delete(resolveUrl(obligation, occurrence)).send({ reason: 'Prueba', resolutionId });
   const resolve = (obligation, occurrence, body = {}) => agent.post(resolveUrl(obligation, occurrence)).send({
     tenantEntityId: tenantId, notes: 'Resuelto', period: month, amount: 1000, ...body
   });
@@ -132,10 +134,14 @@ describe('Tenant obligation resolutions', () => {
 
   it('rejects a duplicate active resolution with 409 and allows it again after voiding', async () => {
     const { obligation, occurrence } = await createObligation({ responsibilityType: 'tenant' });
-    expect((await resolve(obligation, occurrence)).status).toBe(201);
+    const created = await resolve(obligation, occurrence);
+    expect(created.status).toBe(201);
     expect((await resolve(obligation, occurrence)).status).toBe(409);
-    expect((await agent.delete(resolveUrl(obligation, occurrence)).send({ reason: 'Prueba' })).status).toBe(200);
-    expect((await resolve(obligation, occurrence)).status).toBe(201);
+    expect((await voidReceipt(obligation, occurrence, created.body.resolution.id)).status).toBe(200);
+    const replacement = await resolve(obligation, occurrence);
+    expect(replacement.status).toBe(201);
+    expect((await voidReceipt(obligation, occurrence, created.body.resolution.id)).status).toBe(409);
+    expect((await view(obligation)).resolution.id).toBe(replacement.body.resolution.id);
   });
 
   it('accepts receipts linked to the occurrence or tenant and rejects inconsistent ones', async () => {
@@ -176,6 +182,44 @@ describe('Tenant obligation resolutions', () => {
     expect(await view(obligation)).toMatchObject({ status: 'paid', totalPaid: 500, tenantRemainingAmount: 0 });
   });
 
+  it('tracks each tenant payment, keeps the alert and undoes only the selected receipt', async () => {
+    const { obligation, occurrence } = await createObligation({ responsibilityType: 'tenant' });
+    const alerts = async () => (await agent.get('/api/alerts')).body.filter(a => a.occurrenceId === occurrence.id);
+    const before = db.findAll('transactions', userId).length;
+    const first = await resolve(obligation, occurrence, { amount: 1, expectedRemainingAmount: 1000 });
+    expect(first.status).toBe(201);
+    expect(first.body.occurrence).toMatchObject({ status: 'partial', tenantPaidAmount: 1, tenantRemainingAmount: 999, remainingAmount: 0 });
+    expect(await alerts()).toEqual([expect.objectContaining({ type: 'tenant_obligation_pending', amount: 999 })]);
+    const log = db.findAll('activityLogs', userId).find(entry => entry.undo?.resolutionId === first.body.resolution.id);
+    expect(log.message).toContain('saldo pendiente del inquilino: EUR 999');
+    const history = await agent.get(`/api/assets/${assetId}/history`);
+    expect(history.body.rows.find(row => row.refs.occurrenceId === occurrence.id)).toMatchObject({
+      executed: 1, balance: 999, state: 'partial', actions: expect.arrayContaining(['resolve', 'unresolve'])
+    });
+    expect((await resolve(obligation, occurrence, { amount: 1, expectedRemainingAmount: 1000 })).status).toBe(409);
+    expect((await resolve(obligation, occurrence, { amount: 999.01 })).status).toBe(400);
+    const second = await resolve(obligation, occurrence, { amount: 999, expectedRemainingAmount: 999 });
+    expect(second.body.occurrence).toMatchObject({ status: 'resolved', tenantPaidAmount: 1000, tenantRemainingAmount: 0 });
+    expect(await alerts()).toEqual([]);
+    expect((await agent.delete(resolveUrl(obligation, occurrence)).send({ reason: 'Error' })).status).toBe(400);
+    const undone = await voidReceipt(obligation, occurrence, first.body.resolution.id);
+    expect(undone.body.occurrence).toMatchObject({ status: 'partial', tenantPaidAmount: 999, tenantRemainingAmount: 1 });
+    expect((await voidReceipt(obligation, occurrence, first.body.resolution.id)).status).toBe(409);
+    expect((await view(obligation)).resolutions.map(r => r.id)).toEqual([second.body.resolution.id]);
+    expect(await alerts()).toEqual([expect.objectContaining({ amount: 1 })]);
+    expect(db.findAll('transactions', userId)).toHaveLength(before);
+  });
+
+  it('settles shared portions independently to the last cent', async () => {
+    const { obligation, occurrence } = await createObligation(shared);
+    await resolve(obligation, occurrence, { amount: 499.99 });
+    expect(await view(obligation)).toMatchObject({ status: 'partial', remainingAmount: 500, tenantRemainingAmount: 0.01 });
+    await pay(obligation, occurrence, 500, 'shared-parts');
+    expect((await resolve(obligation, occurrence, { amount: 0.02 })).status).toBe(400);
+    const final = await resolve(obligation, occurrence, { amount: 0.01 });
+    expect(final.body.occurrence).toMatchObject({ status: 'paid', totalPaid: 500, tenantPaidAmount: 500, tenantRemainingAmount: 0 });
+  });
+
   it('tenant-only occurrences reject owner payments', async () => {
     const { obligation, occurrence } = await createObligation({ responsibilityType: 'tenant' });
     const response = await pay(obligation, occurrence, 10, 'tenant-pay-1');
@@ -184,21 +228,21 @@ describe('Tenant obligation resolutions', () => {
 
   it('voiding reopens the occurrence', async () => {
     const { obligation, occurrence } = await createObligation({ responsibilityType: 'tenant' });
-    await resolve(obligation, occurrence);
-    const voided = await agent.delete(resolveUrl(obligation, occurrence)).send({ reason: 'Prueba' });
+    const receipt = (await resolve(obligation, occurrence)).body.resolution;
+    const voided = await voidReceipt(obligation, occurrence, receipt.id);
     expect(voided.status).toBe(200);
     expect(voided.body.resolution.status).toBe('voided');
     expect(voided.body.occurrence.status).toBe('expected');
-    expect((await agent.delete(resolveUrl(obligation, occurrence)).send({ reason: 'Prueba' })).status).toBe(404);
+    expect((await voidReceipt(obligation, occurrence, receipt.id)).status).toBe(404);
     expect((await agent.get('/api/obligations/resolutions').query({ occurrenceId: occurrence.id })).body).toEqual([]);
   });
 
   it('guards cancel and edit while a resolution is active', async () => {
     const { obligation, occurrence } = await createObligation({ responsibilityType: 'tenant' });
-    await resolve(obligation, occurrence);
+    const receipt = (await resolve(obligation, occurrence)).body.resolution;
     expect((await agent.post(`/api/obligations/${obligation.id}/occurrences/${occurrence.id}/cancel`)).status).toBe(409);
     expect((await agent.put(`/api/obligations/${obligation.id}/occurrences/${occurrence.id}`).send({ notes: 'x' })).status).toBe(409);
-    await agent.delete(resolveUrl(obligation, occurrence)).send({ reason: 'Prueba' });
+    await voidReceipt(obligation, occurrence, receipt.id);
     expect((await agent.put(`/api/obligations/${obligation.id}/occurrences/${occurrence.id}`).send({ notes: 'x' })).status).toBe(200);
     expect((await agent.post(`/api/obligations/${obligation.id}/occurrences/${occurrence.id}/cancel`)).status).toBe(200);
     expect((await resolve(obligation, occurrence)).status).toBe(409);
@@ -235,10 +279,11 @@ describe('Tenant obligation resolutions', () => {
       storedTransactions: db.findAll('transactions', userId).length
     });
     const before = await snapshot();
-    expect((await resolve(obligation, occurrence)).status).toBe(201);
+    const created = await resolve(obligation, occurrence);
+    expect(created.status).toBe(201);
     const after = await snapshot();
     expect(after).toEqual(before);
-    await agent.delete(resolveUrl(obligation, occurrence)).send({ reason: 'Prueba' });
+    await voidReceipt(obligation, occurrence, created.body.resolution.id);
     expect(await snapshot()).toEqual(before);
   });
 

@@ -15,8 +15,8 @@ describe('Evolutivo S5 UI contract', () => {
     expect(source).toContain("['resolved', 'Resueltas por inquilino']");
     expect(source).toContain('dueBadge(occurrence)');
     expect(read('js/utils/format.js')).toContain('badge-resolved');
-    expect(source).toContain('Propietario ${occurrence.ownerDueAmount}');
-    expect(source).toContain('Inquilino ${occurrence.tenantDueAmount}');
+    expect(source).toContain('Propietario: pagado ${money(occurrence.totalPaid)}, pendiente ${money(occurrence.remainingAmount)}');
+    expect(source).toContain('Inquilino: pagado ${money(occurrence.tenantPaidAmount)}, pendiente ${money(occurrence.tenantRemainingAmount)}');
     expect(source).toContain('Resolver (pagó el inquilino)');
     expect(source).toContain('Anular resolución');
     expect(read('css/components.css')).toContain('.badge-resolved');

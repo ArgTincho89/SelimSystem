@@ -52,6 +52,7 @@ const ROUTES = [
   r('POST', '/assets/:id/ownerships', 'asset.ownership-add', 'Agregaste una titularidad al bien', 'agregar una titularidad a un bien', 'asset', { id: 'id', join: '' }),
   r('PATCH', '/assets/:id/ownerships/:ownershipId', 'asset.ownership-update', 'Modificaste una titularidad del bien', 'modificar una titularidad de un bien', 'asset', { id: 'id', join: '' }),
   r('POST', '/assets', 'asset.create', 'Creaste el bien', 'crear un bien', 'asset', { join: '' }),
+  r('PUT', '/assets/order', 'asset.order', 'Reordenaste tus bienes', 'reordenar tus bienes', null),
   r('PUT', '/assets/:id', 'asset.update', 'Modificaste el bien', 'modificar un bien', 'asset', { id: 'id', join: '' }),
   r('POST', '/asset-kinds', 'asset-kind.create', 'Creaste el tipo de bien', 'crear un tipo de bien', null, { join: '' }),
   r('DELETE', '/assets/:id', 'asset.delete', 'Eliminaste el bien', 'eliminar un bien', 'asset', { id: 'id', join: '' }),
@@ -72,6 +73,7 @@ const ROUTES = [
   r('POST', '/obligations/:id/occurrences/:occurrenceId/cancel', 'obligation.occurrence-cancel', 'Cancelaste un vencimiento de la obligación', 'cancelar un vencimiento de una obligación', 'obligation', { id: 'id', join: '' }),
   r('PUT', '/obligations/:id/occurrences/:occurrenceId', 'obligation.occurrence-update', 'Modificaste un vencimiento de la obligación', 'modificar un vencimiento de una obligación', 'obligation', { id: 'id', join: '' }),
   r('POST', '/obligations/:id/occurrences/:occurrenceId/resolution', 'obligation.resolve', 'Resolviste un vencimiento de la obligación', 'resolver un vencimiento de una obligación', 'obligation', { id: 'id', join: '' }),
+  r('POST', '/obligations/:id/occurrences/:occurrenceId/resolution', 'obligation.resolve-partial', 'Registraste un pago parcial del inquilino para la obligación', 'registrar un pago parcial del inquilino', 'obligation', { id: 'id', join: '' }),
   r('DELETE', '/obligations/:id/occurrences/:occurrenceId/resolution', 'obligation.unresolve', 'Deshiciste la resolución de un vencimiento de la obligación', 'deshacer la resolución de un vencimiento de una obligación', 'obligation', { id: 'id', join: '' }),
   r('POST', '/obligations/:id/occurrences/:occurrenceId/payments/:paymentId/revert', 'obligation.payment-revert', 'Revertiste un pago de la obligación', 'revertir un pago de una obligación', 'obligation', { id: 'id', join: '' }),
   r('POST', '/obligations/:id/occurrences/:occurrenceId/payments', 'obligation.payment', 'Registraste un pago de la obligación', 'registrar un pago de una obligación', 'obligation', { id: 'id', join: '' }),
@@ -82,7 +84,7 @@ const ROUTES = [
   r('PUT', '/rentals/declarations/:id', 'rental.declaration-update', 'Modificaste el alquiler de', 'modificar un alquiler', 'declaration', { id: 'id', join: '' }),
   r('POST', '/rentals/collections/:id/reverse', 'rental.collection-undo', 'Deshiciste el cobro del alquiler', 'deshacer un cobro de alquiler', 'collection', { id: 'id', withAmount: true }),
   r('POST', '/rentals/collections/:id/allocations', 'rental.collection-allocate', 'Asignaste un cobro al alquiler', 'asignar un cobro a un alquiler', 'collection', { id: 'id' }),
-  r('POST', '/rentals/collections/:id/cheque-cashed/undo', 'rental.cheque-undo', 'Deshiciste el cobro del cheque del alquiler', 'deshacer el cobro de un cheque de alquiler', 'collection', { id: 'id', withAmount: true }),
+  r('POST', '/rentals/collections/:id/cheque-cashed/undo', 'rental.cheque-undo', 'Deshiciste el cobro del cheque del alquiler', 'deshacer el cobro de un cheque de alquiler', 'collection', { id: 'id' }),
   r('POST', '/rentals/collections/:id/cheque-cashed', 'rental.cheque-cashed', 'Marcaste como cobrado el cheque del alquiler', 'marcar como cobrado un cheque de alquiler', 'collection', { id: 'id' }),
   r('POST', '/rentals/collections/month', 'rental.collection', 'Registraste el cobro del alquiler', 'registrar el cobro del alquiler', 'collection'),
   // Same request as above, selected by the route (res.locals.activityMeta.action) when a balance stays pending.
@@ -411,8 +413,13 @@ function isUndoable(db, userId, item) {
     if (undo.type === 'obligation.payment') return db.findById('transactions', undo.transactionId, userId)?.obligationOccurrenceId === undo.occurrenceId;
     if (undo.type === 'obligation.resolution') return db.findById('obligationResolutions', undo.resolutionId, userId)?.status === 'active';
     if (undo.type === 'rental.cheque') {
-      const ids = collectionIdsOf(db, userId, undo.collectionId);
-      return ids.map(id => db.findById('rentCollections', id, userId)).some(item => item && !item.reversedAt && item.cheque && item.cheque.cashedAt);
+      const group = db.findById('rentCollectionGroups', undo.collectionId, userId);
+      const groupCheques = group
+        ? group.collectionIds.map(id => db.findById('rentCollections', id, userId)).filter(item => item?.cheque)
+        : null;
+      if (group && groupCheques.length !== 1) return false;
+      const collection = group ? groupCheques[0] : db.findById('rentCollections', undo.collectionId, userId);
+      return Boolean(collection && !collection.reversedAt && collection.cheque && collection.cheque.cashedAt);
     }
     if (undo.type === 'rental.collection') {
       const target = db.findById('rentCollectionGroups', undo.collectionId, userId) || db.findById('rentCollections', undo.collectionId, userId);

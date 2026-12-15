@@ -21,8 +21,16 @@ function paymentTransactions(db, userId, occurrenceId) {
   return db.findAll('transactions', userId).filter(tx => tx.obligationOccurrenceId === occurrenceId);
 }
 
+function activeResolutions(db, userId, occurrenceId) {
+  return db.findAll(RESOLUTIONS, userId).filter(item => item.occurrenceId === occurrenceId && item.status === 'active');
+}
+
 function activeResolution(db, userId, occurrenceId) {
-  return db.findAll(RESOLUTIONS, userId).find(item => item.occurrenceId === occurrenceId && item.status === 'active') || null;
+  return activeResolutions(db, userId, occurrenceId).at(-1) || null;
+}
+
+function tenantPaidMinor(resolutions) {
+  return resolutions.reduce((sum, item) => sum + item.amountMinor, 0);
 }
 
 // Due state of an occurrence for display: paid | cancelled | overdue | due-soon (due in the current month,
@@ -52,20 +60,24 @@ function baseOccurrenceView(db, userId, occurrence, today) {
     const status = occurrence.status === 'cancelled' ? 'cancelled' : paidMinor >= dueMinor && paidMinor > 0 ? 'paid' : occurrence.date < today ? 'overdue' : paidMinor > 0 ? 'partial' : occurrence.status === 'confirmed' ? 'confirmed' : 'expected';
     return { ...base, status, remainingAmount: ledger.fromMinorUnits(Math.max(0, dueMinor - paidMinor), occurrence.currencyCode) };
   }
-  const resolution = activeResolution(db, userId, occurrence.id);
+  const resolutions = activeResolutions(db, userId, occurrence.id);
+  const tenantPaid = tenantPaidMinor(resolutions);
+  const tenantRemaining = Math.max(0, split.tenant - tenantPaid);
   const ownerOk = split.owner === 0 || paidMinor >= split.owner;
   let status;
-  if (ownerOk && resolution) status = split.owner === 0 ? 'resolved' : 'paid';
+  if (ownerOk && !tenantRemaining) status = split.owner === 0 ? 'resolved' : 'paid';
   else if (occurrence.date < today) status = 'overdue';
-  else if (paidMinor > 0 || resolution) status = 'partial';
+  else if (paidMinor > 0 || tenantPaid > 0) status = 'partial';
   else status = occurrence.status === 'confirmed' ? 'confirmed' : 'expected';
   return {
     ...base, status,
     remainingAmount: ledger.fromMinorUnits(Math.max(0, split.owner - paidMinor), occurrence.currencyCode),
     ownerDueAmount: ledger.fromMinorUnits(split.owner, occurrence.currencyCode),
     tenantDueAmount: ledger.fromMinorUnits(split.tenant, occurrence.currencyCode),
-    tenantRemainingAmount: resolution ? 0 : ledger.fromMinorUnits(split.tenant, occurrence.currencyCode),
-    resolution
+    tenantPaidMinor: tenantPaid,
+    tenantPaidAmount: ledger.fromMinorUnits(tenantPaid, occurrence.currencyCode),
+    tenantRemainingAmount: ledger.fromMinorUnits(tenantRemaining, occurrence.currencyCode),
+    resolutions, resolution: resolutions.at(-1) || null
   };
 }
 
@@ -514,7 +526,7 @@ function validateResolutionDocuments(db, userId, ids, occurrenceId, tenantEntity
   return { value: unique };
 }
 
-// Records that the tenant settled (the tenant portion of) an occurrence.
+// Records one payment towards the tenant portion of an occurrence.
 // Never touches transactions, accounts or any ledger aggregate.
 function createResolution(db, userId, obligation, occurrence, body = {}) {
   if (occurrence.status === 'cancelled') return failure('La ocurrencia está cancelada', 409);
@@ -522,7 +534,12 @@ function createResolution(db, userId, obligation, occurrence, body = {}) {
   const responsibility = responsibilityFor(obligation, occurrence);
   const split = portionsFor(responsibility, dueMinor);
   if (!['tenant', 'shared'].includes(responsibility.responsibilityType) || split.tenant <= 0) return failure('La obligación no tiene una parte a cargo del inquilino');
-  if (activeResolution(db, userId, occurrence.id)) return failure('La ocurrencia ya tiene una resolución activa', 409);
+  const paid = tenantPaidMinor(activeResolutions(db, userId, occurrence.id));
+  const remaining = split.tenant - paid;
+  if (remaining <= 0) return failure('La parte del inquilino ya está saldada', 409);
+  if (body.expectedRemainingAmount !== undefined && ledger.moneyInput(body.expectedRemainingAmount, occurrence.currencyCode) !== remaining) {
+    return failure('El saldo del inquilino cambió. Actualizá el vencimiento antes de registrar otro pago.', 409);
+  }
   const tenant = typeof body.tenantEntityId === 'string' ? db.findById('legalOwners', body.tenantEntityId, userId) : null;
   if (!tenant || !(tenant.roles || ['owner']).includes('tenant')) return failure('El inquilino no es válido');
   let contractId = null;
@@ -535,7 +552,8 @@ function createResolution(db, userId, obligation, occurrence, body = {}) {
   if (body.currencyCode !== undefined && body.currencyCode !== occurrence.currencyCode) return failure('La moneda no coincide con la ocurrencia');
   const amountMinor = typeof body.amount === 'number' ? ledger.moneyInput(body.amount, occurrence.currencyCode) : null;
   if (amountMinor === null) return failure('El importe debe ser positivo y válido para la moneda');
-  if (responsibility.responsibilityType === 'shared' && amountMinor > split.tenant) return failure('El importe supera la parte del inquilino');
+  // A single tenant receipt can exceed an estimate. Further payments only cover the outstanding portion.
+  if ((paid > 0 || responsibility.responsibilityType === 'shared') && amountMinor > remaining) return failure('El importe supera el saldo pendiente del inquilino');
   const today = ledger.localDateForUser(db, userId);
   const resolvedAt = body.resolvedAt === undefined || body.resolvedAt === null || body.resolvedAt === '' ? today : body.resolvedAt;
   if (!validDate(resolvedAt)) return failure('La fecha de resolución no es válida');
@@ -553,9 +571,12 @@ function createResolution(db, userId, obligation, occurrence, body = {}) {
   return { resolution };
 }
 
-function voidResolution(db, userId, occurrence, reason) {
-  const resolution = activeResolution(db, userId, occurrence.id);
-  if (!resolution) return failure('La ocurrencia no tiene una resolución activa', 404);
+function voidResolution(db, userId, occurrence, reason, resolutionId) {
+  if (!resolutionId || typeof resolutionId !== 'string') return failure('Seleccioná el pago del inquilino que querés anular');
+  const active = activeResolutions(db, userId, occurrence.id);
+  if (!active.length) return failure('La ocurrencia no tiene una resolución activa', 404);
+  const resolution = active.find(item => item.id === resolutionId);
+  if (!resolution) return failure('El pago seleccionado ya no está activo en este vencimiento. Actualizá la lista.', 409);
   const voidReason = parseReason(reason);
   if (!voidReason) return failure(REASON_ERROR);
   return { resolution: db.update(RESOLUTIONS, resolution.id, { status: 'voided', voidedAt: new Date().toISOString(), voidReason }, userId) };

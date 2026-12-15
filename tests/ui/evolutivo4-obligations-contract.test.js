@@ -87,6 +87,9 @@ describe('Evolutivo 4 obligation card contract', () => {
     expect(page.selectOccurrences(occurrences, '2026-11-11', 'paid').map(item => item.id)).toEqual(['b']);
     expect(page.selectOccurrences(occurrences, '2027-02-01', 'pending').map(item => item.id)).toEqual(['e']);
     expect(page.selectOccurrences(occurrences, '2026-11-11', 'resolved')).toEqual([]);
+    const late = { status: 'overdue', date: '2026-10-11', tenantPaidMinor: 100, tenantRemainingAmount: 99 };
+    expect(page.selectOccurrences([late], '2026-11-11', 'partial')).toEqual([late]);
+    expect(page.selectOccurrences([late], '2026-11-11', 'overdue')).toEqual([late]);
   });
 
   it('badges every row with dueBadge', () => {

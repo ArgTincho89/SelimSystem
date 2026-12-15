@@ -33,7 +33,7 @@ describe('occurrenceView status algorithm', () => {
       obligationId: obligation.id, date, status: occurrenceStatus, currencyCode: 'EUR', dueAmountMinor: dueMinor, title: 'Fee'
     }, USER);
     if (paidMinor) db.create('transactions', { userId: USER, tipo: 'expense', amountMinor: paidMinor, monto: paidMinor / 100, obligationOccurrenceId: occurrence.id }, USER);
-    if (resolved) db.create('obligationResolutions', { occurrenceId: occurrence.id, status: 'active', amountMinor: 1 }, USER);
+    if (resolved) db.create('obligationResolutions', { occurrenceId: occurrence.id, status: 'active', amountMinor: obligations.portionsFor(definition, dueMinor).tenant }, USER);
     return { obligation, occurrence, view: () => obligations.occurrenceView(db, USER, db.findById('obligationOccurrences', occurrence.id, USER), TODAY) };
   }
 
@@ -65,6 +65,12 @@ describe('occurrenceView status algorithm', () => {
     expect(build({ responsibilityType: 'owner' }, { paidMinor: 5000 }).view().status).toBe('partial');
     expect(build({ responsibilityType: 'owner' }, { paidMinor: 10000 }).view().status).toBe('paid');
     expect(build({ responsibilityType: 'owner' }, { date: PAST }).view().status).toBe('overdue');
+  });
+
+  it('derives the balance of pre-existing underpayments without losing overdue status', () => {
+    const built = build({ responsibilityType: 'tenant' }, { date: PAST });
+    db.create('obligationResolutions', { occurrenceId: built.occurrence.id, status: 'active', amountMinor: 100 }, USER);
+    expect(built.view()).toMatchObject({ status: 'overdue', tenantPaidAmount: 1, tenantRemainingAmount: 99 });
   });
 
   it('tenant responsibility: pending, overdue, resolved', () => {

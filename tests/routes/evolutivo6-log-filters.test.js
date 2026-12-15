@@ -129,7 +129,7 @@ describe('Evolutivo 6 log filters and undoable (obligations)', () => {
     const resolved = await resolve(obligation, occurrence);
     const entryOf = async () => (await logs()).items.find(item => item.undo && item.undo.resolutionId === resolved.body.resolution.id);
     expect((await entryOf()).undoable).toBe(true);
-    expect((await agent.delete(`${base(obligation, occurrence)}/resolution`).send({ reason: 'Error' })).status).toBe(200);
+    expect((await agent.delete(`${base(obligation, occurrence)}/resolution`).send({ resolutionId: resolved.body.resolution.id, reason: 'Error' })).status).toBe(200);
     expect((await entryOf()).undoable).toBe(false);
   });
 

@@ -15,6 +15,15 @@ global.AssistantFlows = AssistantFlows;
 const AssistantRunner = require('../../public/js/assistant/assistantRunner.js');
 
 describe('Action assistant catalog', () => {
+  it('reports the server balance after a tenant payment and after voiding one receipt', () => {
+    const ctx = { labels: { amount: 'ARS 1', obligation: 'Municipal' } };
+    const entries = tenantRemainingAmount => [{ result: { resolution: { id: 'r1' }, occurrence: { tenantRemainingAmount, currencyCode: 'ARS' } } }];
+    const { byId } = AssistantFlows;
+    expect(byId['obl.resolve'].success(ctx, entries(999))).toContain('le queda por pagar ARS 999');
+    expect(byId['obl.resolve'].success(ctx, entries(0))).toContain('completó su parte');
+    expect(byId['obl.void'].success(ctx, entries(1))).toContain('le queda por pagar ARS 1');
+  });
+
   it('gives every flow an id, a title, a start and a step list, and every saving flow a summary and a commit', () => {
     const ids = new Set();
     AssistantFlows.FLOWS.forEach(flow => {
@@ -135,11 +144,37 @@ describe('Action assistant input parsing', () => {
   });
 });
 
+describe('Action assistant rent collection', () => {
+  it('offers a single monthly option listing the balance and due date of each open modality', async () => {
+    global.formatMonthLabel = period => period;
+    try {
+      const ctx = { a: { asset: 'a1' }, cache: { 'months:a1': [{
+        key: 'd1|2025-01', period: '2025-01', date: '2025-01-01',
+        parts: [
+          { modality: 'locacion', date: '2025-01-01', remainingAmount: 0, currencyCode: 'ARS' },
+          { modality: 'mutuo', date: '2025-01-10', remainingAmount: 90000, currencyCode: 'ARS' },
+          { modality: 'comodato', date: '2025-01-31', remainingAmount: 500, currencyCode: 'USD' }
+        ]
+      }] } };
+      const month = AssistantFlows.byId['rent.collect'].steps(ctx).find(step => step.key === 'month');
+      const options = await month.options();
+      expect(options).toEqual([expect.objectContaining({ value: 'd1|2025-01', label: '2025-01' })]);
+      expect(options[0].hint).toContain('Mutuo ARS 90000 (vence el 10-01-2025)');
+      expect(options[0].hint).toContain('Comodato USD 500 (vence el 31-01-2025)');
+      expect(options[0].hint).not.toContain('01-01-2025');
+    } finally {
+      delete global.formatMonthLabel;
+    }
+  });
+});
+
 describe('Action assistant undo table', () => {
   const inverse = (method, url, result, body) => AssistantInverse.of({ method, url, result, body, done: true }, [{ method, url, result, body, done: true }], 'x');
 
   it('undoes the reversible writes', () => {
     expect(inverse('POST', '/obligations/o1/occurrences/c1/payments', { transaction: { id: 't1' } }).label).toMatch(/revertir/);
+    expect(inverse('POST', '/obligations/o1/occurrences/c1/resolution', { resolution: { id: 'r1' } }).label).toMatch(/anular/);
+    expect(inverse('POST', '/obligations/o1/occurrences/c1/resolution', {})).toBeNull();
     expect(inverse('POST', '/rentals/collections/month', { id: 'g1' }).label).toMatch(/cobro/);
     expect(inverse('POST', '/rentals/declarations', { id: 'd1' }).label).toMatch(/declaración/);
     expect(inverse('POST', '/transactions', { id: 't2' }).label).toBe('borrar el movimiento');

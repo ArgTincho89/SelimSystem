@@ -660,25 +660,26 @@ const AssetsPage = {
     if (!active.length) section.appendChild(create('p', { className: 'text-muted', textContent: 'Este bien todavía no tiene obligaciones. Usá "Agregar obligación" para cargar la primera.' }));
     const providers = new Map((owners || []).map(owner => [owner.id, owner.name]));
     active.forEach(item => {
-      const tenantSide = item.responsibilityType === 'tenant';
-      const next = item.nextDue || null;
+      const next = (item.occurrences || []).find(occ => occ.status === 'overdue' && occ.tenantRemainingAmount > 0) || item.nextDue || null;
+      const tenantSide = (next?.responsibilityType || item.responsibilityType) === 'tenant';
       const badge = next ? dueBadge(next) : null;
       const identifier = item.externalIdentifier ? `${this.identifierLabel(item.externalIdentifierType)}: ${item.externalIdentifier}` : '';
       const details = [
         obligationTypeLabel(item.type), providers.get(item.providerEntityId) || 'Sin proveedor', tenantSide ? 'A cargo del inquilino' : 'A cargo del titular', identifier,
         item.estimatedAmount != null ? formatearMonedaConCodigo(item.estimatedAmount, item.currencyCode) : '',
+        next?.tenantRemainingAmount > 0 ? `Pendiente del inquilino: ${formatearMonedaConCodigo(next.tenantRemainingAmount, next.currencyCode)}` : '',
         item.recurrenceFrequency ? ObligationsPage.frequencyLabel(item.recurrenceFrequency) : 'Única vez'
       ].filter(Boolean).join(' · ');
       const actions = create('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } }, [
         create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Ver obligación', 'aria-label': `Ver obligación ${item.title}`, onClick: () => { Modal.hide(); Router.navigate(`/obligations?focus=${encodeURIComponent(item.id)}`); } }),
-        ...(next && !tenantSide && next.status !== 'paid' ? [create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Registrar pago', 'aria-label': `Registrar pago de ${item.title}`, onClick: () => this.payFromFicha(item, next, reload) })] : []),
-        ...(next && tenantSide && !next.resolution ? [create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Resolver', 'aria-label': `Resolver ${item.title}`, onClick: () => this.resolveFromFicha(item, next, reload) })] : []),
+        ...(next && !tenantSide && next.remainingAmount > 0 ? [create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Registrar pago', 'aria-label': `Registrar pago de ${item.title}`, onClick: () => this.payFromFicha(item, next, reload) })] : []),
+        ...(next?.tenantRemainingAmount > 0 ? [create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Resolver', 'aria-label': `Resolver ${item.title}`, onClick: () => this.resolveFromFicha(item, next, reload) })] : []),
         create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Editar obligación', 'aria-label': `Editar obligación ${item.title}`, onClick: () => this.editFromFicha(item, reload) })
       ]);
       section.appendChild(create('article', { className: 'ficha-obligation', dataset: { obligationId: item.id }, style: { display: 'grid', gap: '4px', padding: '8px 0', borderTop: '1px solid var(--border-color)' } }, [
         create('strong', { textContent: item.title }),
         create('div', { className: 'text-muted', textContent: details }),
-        create('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, next ? [create('span', { textContent: `Próximo vencimiento: ${formatDate(next.date)}` }), create('span', { className: badge.className, textContent: badge.label })] : [create('span', { textContent: 'Sin próximo vencimiento' })]),
+        create('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, next ? [create('span', { textContent: `${next.status === 'overdue' ? 'Vencimiento' : 'Próximo vencimiento'}: ${formatDate(next.date)}` }), create('span', { className: badge.className, textContent: badge.label })] : [create('span', { textContent: 'Sin próximo vencimiento' })]),
         actions
       ]));
     });
@@ -1071,8 +1072,8 @@ const AssetsPage = {
 
   // Opens the "Declaración de alquiler" modal for an asset (fetches the fresh asset with its declaration).
   // Collection dialogs live in rentalPeriods.js; these delegates keep the existing callers working.
-  showRentMonthModal(assetId, monthKey, onDone = null, selectedContractId = null) {
-    return RentalPeriods.collectMonth(assetId, monthKey, onDone, selectedContractId);
+  showRentMonthModal(assetId, monthKey, onDone = null, selection) {
+    return RentalPeriods.collectMonth(assetId, monthKey, onDone, selection);
   },
 
   showRentCollectionModal(asset, contract, selectedOccurrenceId = null, onDone = null) {

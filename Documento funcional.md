@@ -325,7 +325,7 @@ La ventana siempre se abre desde arriba, con el selector de tipo (Gasto, Ingreso
 | **Obligaciones vencidas** | Vencimiento impago con fecha pasada. | Registrar pago, Adjuntar comprobante, Ver obligación |
 | **Próximos vencimientos** | Vencimiento impago dentro de la anticipación configurada (por defecto 7 días). | Registrar pago, Adjuntar comprobante, Ver obligación |
 | **Pagos parciales** | Vencimiento con un pago menor al importe. | Registrar pago, Adjuntar comprobante, Ver obligación |
-| **Comprobantes pendientes de inquilinos** | La parte del inquilino no tiene resolución registrada. | Resolver, Adjuntar comprobante, Ver obligación |
+| **Comprobantes pendientes de inquilinos** | La parte del inquilino todavía tiene saldo pendiente y la parte del titular está cubierta. Un pago parcial mantiene el aviso por la diferencia dentro del plazo configurado. | Resolver, Adjuntar comprobante, Ver obligación |
 | **Alquileres pendientes de cobro** | Mes de alquiler sin cobrar (vencido o dentro de los días de aviso de Configuración > Avisos, por defecto 5). | Registrar cobro, Ver bien |
 | **Cheques por cobrar** | Cobro de alquiler con medio **Cheque** no marcado como cobrado, cuya fecha de cobro llega dentro de la anticipación configurada (por defecto 7 días) o ya pasó. Indica bien, inquilino, período e importe. | Marcar como cobrado, Ver cobro, Ver bien |
 | **Cuotas con cheque por confirmar** | Cuota con cheque pendiente de confirmación que vence dentro de la anticipación (por defecto 7 días) o ya venció. Mensaje: "Cheque Nº 12345 — cuota 2/3 de «Título» vence el dd-mm-aaaa — pendiente de confirmar". Gastos: a cargo del titular; ingresos atribuidos a un bien con alquiler activo: a cargo del inquilino. | Confirmar imputación, Ver movimiento |
@@ -359,7 +359,7 @@ Reglas generales: se consideran avisos hasta 90 días hacia adelante y se muestr
 
 **Reglas**
 - Un solo nivel de jerarquía: no se pueden crear subcategorías de una subcategoría y una categoría no puede ser su propio padre.
-- No se puede eliminar una categoría que tenga transacciones o comisiones de transferencias asociadas.
+- La categoría debe quedar sin subcategorías ni referencias en movimientos, comisiones de transferencias, proveedores, obligaciones, metas o planes de cuotas. Para conservar las subcategorías, se puede cambiar su categoría superior antes de eliminarla.
 - Los ingresos no usan categoría.
 - Las categorías también se usan en obligaciones y como categoría de gasto de los proveedores.
 
@@ -413,7 +413,7 @@ La condición de alquilado **no** se pide al crear el bien: se declara después 
 1. Pulsar **Ver historial** en un bien.
 2. Elegir el **Año** y, aparte, el **Mes** (o **Todo el año**). **Hoy** vuelve al mes actual. El listado se actualiza sin cerrar la ventana.
 3. Cada fila de la tabla muestra fecha, concepto, tipo (obligación, alquiler, ajuste, evento o reversión), responsable (titular o inquilino), proveedor o inquilino, importe esperado, ejecutado, saldo, estado y acción. Cuando se ve un año, los registros se agrupan por mes. El estado se informa con texto e ícono, no solo con color (Pendiente, Vencido, Parcial, Pagado, Cobrado, Resuelto, Revertido, Cancelado).
-4. **Ver detalle** abre el registro: tipo, fecha, concepto, bien, responsable, importes, estado, **pagos o cobros** (fecha, importe, cuenta, medio, título y notas), pagos revertidos, **comprobantes** y **notas**. Desde el detalle se puede **Registrar pago**, **Resolver**, **Registrar cobro**, **Adjuntar comprobante** y **Agregar nota**, según el estado del registro. Un único botón **Deshacer** sirve para revertir un pago, anular una resolución o deshacer un cobro: pide un **Motivo** obligatorio, que luego se ve en el detalle.
+4. **Ver detalle** abre el registro: tipo, fecha, concepto, bien, responsable, importes, estado, **pagos o cobros** (fecha, importe, cuenta, medio, título y notas), pagos revertidos, **comprobantes** y **notas**. Desde el detalle se puede **Registrar pago**, **Resolver**, **Registrar cobro**, **Adjuntar comprobante** y **Agregar nota**, según el estado del registro. Para anular un pago del inquilino se elige **Deshacer** en el pago correspondiente. Si hay varios, se distinguen por número, fecha e importe. Toda anulación o reversión pide un **Motivo** obligatorio, que luego se ve en el detalle.
 5. Al pulsar un comprobante se abre el **visor**: imágenes con **Alejar**, **Acercar** y **100%**; PDF y texto en un marco integrado; botones **Abrir** y **Descargar**. Los formatos no admitidos solo se pueden descargar.
 6. Si no hay registros, aparece "No hay movimientos en este período.".
 
@@ -477,7 +477,7 @@ Un mismo alquiler puede componerse de **una, dos o las tres** modalidades. El me
 
 ### 10.4 Cobrar un mes ("Cobrar mes" / "Registrar cobro")
 
-Se abre desde **Avisos** (Registrar cobro), desde los meses de alquiler o desde **Próximos vencimientos / Pagos atrasados** de la ficha. Cobra **solo el mes seleccionado**.
+Se abre desde **Avisos** (Registrar cobro), desde los meses de alquiler o desde **Próximos vencimientos / Pagos atrasados** de la ficha. Cobra **solo el mes seleccionado**. Se agrupan las modalidades de la misma declaración y mes calendario aunque tengan distintos días de vencimiento. Cada una conserva su fecha y aparece como máximo una vez en el cobro. Desde Avisos se preselecciona el vencimiento elegido. Períodos respeta el filtro de modalidad. El vencimiento del mes sigue la primera fecha que aún tiene saldo. Las partes ya cobradas no adelantan esa fecha. Desde una fila del historial se muestran las modalidades de la fecha elegida.
 
 1. Para cada modalidad con saldo pendiente se muestra una línea con: **Importe** (precargado con el saldo pendiente), **Clasificación** (A declarado / B sin facturar; locación por defecto A y comodato/mutuo por defecto B), el IVA incluido si es A con IVA, **Fecha de cobro**, **Medio de cobro** y **Cuenta de destino** (de la misma moneda). Opcionalmente se adjunta el **Comprobante de pago**.
 2. Pulsar **Registrar cobro**.
@@ -485,7 +485,7 @@ Se abre desde **Avisos** (Registrar cobro), desde los meses de alquiler o desde 
 
 **Pago parcial.** Si el importe es inferior al total pendiente, se pregunta si se trata de un pago parcial. **No** vuelve al formulario con los valores cargados; **Sí** registra el cobro y el período queda **Parcialmente cancelado**, mostrando el **saldo pendiente** en Períodos, en el historial del bien y en la ventana del alquiler. Los cobros siguientes se suman hasta cancelar el saldo; deshacer un cobro recalcula el estado.
 
-**Cheque.** Con el medio de cobro **Cheque** se pide **Días** (obligatorio, de 1 a 365). La fecha de cobro del cheque es la fecha de cobro más esos días, y el ingreso se registra en esa fecha. Cuando faltan 7 días o menos (o la fecha ya pasó) y el cheque no está marcado como cobrado, aparece el aviso **Cheques por cobrar**, desde donde se puede **Marcar como cobrado** (se puede deshacer desde Logs, con motivo).
+**Cheque.** Con el medio de cobro **Cheque** se pide **Días** (obligatorio, de 1 a 365). La fecha de cobro del cheque es la fecha de cobro más esos días, y el ingreso se registra en esa fecha. Cuando faltan 7 días o menos (o la fecha ya pasó) y el cheque no está marcado como cobrado, aparece el aviso **Cheques por cobrar**, desde donde se puede **Marcar como cobrado** (se puede deshacer desde Logs, con motivo). Marcarlo o deshacer esa marca afecta solo al cheque seleccionado. Los otros cheques del mismo cobro conservan su estado y sus fechas. La marca no genera otro ingreso.
 
 Desde la tarjeta de un contrato también existe **Registrar cobro** multi-período: se marcan uno o varios períodos, se reparte el importe total recibido y la parte no asignada queda visible.
 
@@ -519,7 +519,8 @@ Para corregir un cobro mal registrado (cuenta, clasificación o importe equivoca
 
 1. Pulsar **Deshacer cobro** (en el mes de alquiler o en la transacción de Inicio).
 2. Completar el **Motivo** (obligatorio, hasta 500 caracteres) y confirmar.
-3. Se eliminan juntos todos los ingresos del mes cobrado (todas las modalidades), sus asignaciones y comprobantes. El mes vuelve a figurar como **pendiente de cobro** en Avisos y se puede volver a cobrar correctamente.
+3. Desde **Inicio** o **Logs**, se revierten juntas las modalidades que se registraron en ese cobro. Desde **Períodos**, **Deshacer cobro** abarca todos los cobros del mes, incluso si se filtró por modalidad. Si solo se quiere corregir un cobro entre varios, buscar su registro en **Logs**.
+4. Se recalculan los saldos y avisos. Se eliminan los movimientos vinculados y sus asignaciones, incluido el gasto espejo cuando corresponde. Los archivos que solo estaban vinculados al movimiento pueden perderse. Deshacer la marca de un cheque es una acción independiente.
 
 **Reglas**
 - Un cobro de alquiler **no se edita**: se deshace y se registra de nuevo.
@@ -610,7 +611,7 @@ Cada fila indica también "Pagado X/Y moneda" y, si la obligación es compartida
 | Vencimiento | **Cancelar** | Solo si no tiene pagos ni resolución. |
 | Vencimiento | **Resolver** / **Resolver (pagó el inquilino)** | Ver 11.6. |
 | Vencimiento | **Adjuntar comprobante** | Disponible cuando hay pagos o una resolución. |
-| Vencimiento | **Anular resolución** | Pide confirmación. El vencimiento vuelve a figurar como pendiente. |
+| Vencimiento | **Anular resolución** | Se elige el pago por fecha e importe y se confirma con motivo. Se recalcula el saldo sin afectar los demás pagos. Si ese pago ya fue anulado, hay que actualizar la vista. |
 | Vencimiento | **Revertir pago** | Anula un pago registrado (ver 11.7). Un botón por pago. |
 
 ### 11.5 Registrar pago (paso a paso)
@@ -646,7 +647,9 @@ Cuando una obligación está a cargo del inquilino, el propietario no paga: el i
 
 1. Mientras no se registre, aparece el aviso **Comprobantes pendientes de inquilinos**.
 2. Pulsar **Resolver** e indicar: inquilino (se ofrecen los del contrato de la obligación o, si no tiene, los del alquiler vigente del bien, con el primero preseleccionado), importe pagado por el inquilino, período (AAAA-MM), fecha de resolución, comprobantes existentes o nuevos y **notas obligatorias** (hasta 2000 caracteres).
-3. Pulsar **Registrar resolución**.
+3. Pulsar **Registrar resolución**. Si el importe es menor que lo que debe el inquilino, queda un **pago parcial**. Por ejemplo, si debía $1.000 y pagó $1, quedan $999 pendientes. El vencimiento puede estar vencido y parcialmente pagado a la vez.
+4. Para completar el pago, volver a **Resolver** en el mismo vencimiento. Se propone solo el saldo. Cada pago conserva su fecha, notas y comprobantes. El saldo se calcula sumando los pagos vigentes, incluidos los registrados antes de esta actualización.
+5. Si toda la obligación corresponde al inquilino, el primer pago puede superar la estimación. Los pagos posteriores y los de obligaciones compartidas tienen como límite el saldo de la parte del inquilino.
 
 La resolución **no crea ningún movimiento**: no cambia saldos, ingresos, gastos ni ahorro. Queda constancia en el historial del bien. En obligaciones compartidas, la parte del propietario se paga con **Registrar pago** y la del inquilino se resuelve; el aviso del inquilino aparece cuando la parte del propietario ya está saldada.
 
@@ -758,6 +761,7 @@ Sección con el contenido descrito en el capítulo 8 (alta, edición, subcategor
 - **Desde / Hasta:** rango de días opcional ("Desde" no puede ser posterior a "Hasta").
 - **Filtros:** una sola barra compacta (en una fila en pantallas anchas) reúne **Buscar**, **Desde**, **Hasta** y los filtros por **Bien**, **Titular**, **Inquilino** y **Categoría** (se combinan, y el filtro se aplica en el servidor antes de paginar); **Limpiar filtros** los quita junto con la búsqueda y las fechas. Sin resultados se muestra un mensaje de lista vacía. Las entradas anteriores a 1.15.0 no tienen estos datos y no aparecen al filtrar.
 - **Deshacer desde Logs:** los pagos, resoluciones y cobros de alquiler registrados ofrecen **Deshacer**, que pide el mismo **Motivo** obligatorio.
+- **Actividad** registra por separado el reordenamiento de bienes y la edición de un bien. Si el servidor reconoce un reintento de una operación ya guardada, no duplica el registro de éxito. Un error sigue quedando registrado.
 - Botón **← Perfil** para volver.
 - Se registran todas las acciones de escritura (altas, ediciones, bajas, cobros, pagos, deshacer...). Se guardan solo el tipo de acción, la referencia y el mensaje, nunca contraseñas ni contenidos. Las entradas se conservan **12 meses**.
 

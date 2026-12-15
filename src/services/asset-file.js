@@ -28,7 +28,7 @@ function responsibleParty(db, userId, obligation, tenantIds) {
 
 // Who settled the occurrence: the tenant when resolved, the third party / owner when paid.
 function settlingParty(obligation, occurrence) {
-  if (occurrence.resolution && occurrence.status !== 'paid') return 'tenant';
+  if (occurrence.status === 'resolved') return 'tenant';
   if (occurrence.status !== 'paid') return null;
   if (occurrence.resolution) return 'shared';
   return obligation.responsibilityType === 'third' ? 'third' : 'owner';
@@ -36,8 +36,7 @@ function settlingParty(obligation, occurrence) {
 
 function resolutionStatus(occurrence) {
   if (!occurrence?.resolution) return 'none';
-  const due = occurrence.tenantDueAmount;
-  return due && occurrence.resolution.amountMinor < ledger.toMinorUnits(due, occurrence.currencyCode) ? 'partial' : 'resolved';
+  return occurrence.tenantRemainingAmount > 0 ? 'partial' : 'resolved';
 }
 
 function documentsFor(db, userId, asset, ids) {
@@ -88,7 +87,9 @@ function build(db, userId, asset, options = {}) {
     occurrences.forEach(item => {
       ids.occurrences.add(item.id);
       (item.paymentIds || []).forEach(id => ids.transactions.add(id));
-      if (item.resolution?.notes) notes.push({ text: `${item.title || obligation.title}: ${item.resolution.notes}`, createdAt: item.resolution.resolvedAt || null, source: 'resolution' });
+      for (const receipt of item.resolutions || []) {
+        if (receipt.notes) notes.push({ text: `${item.title || obligation.title}: ${receipt.notes}`, createdAt: receipt.resolvedAt, source: 'resolution' });
+      }
     });
     const open = occurrences.filter(item => !['paid', 'resolved'].includes(item.status));
     const next = open.find(item => item.date >= today) || null;

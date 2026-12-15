@@ -69,12 +69,13 @@ function rentPeriods(db, userId, declaration, { from, to, today, view = alerts.r
   const contractsById = new Map(contracts.map(contract => [contract.id, contract]));
   const byPeriod = new Map();
   occurrenceViews(view, userId, contracts, today, to).filter(item => item.date >= from && item.date <= to).forEach(item => {
-    if (!byPeriod.has(item.period)) byPeriod.set(item.period, []);
-    byPeriod.get(item.period).push(item);
+    const period = item.date.slice(0, 7);
+    if (!byPeriod.has(period)) byPeriod.set(period, []);
+    byPeriod.get(period).push(item);
   });
   return [...byPeriod].map(([period, items]) => {
     items.sort((a, b) => rentals.MODALITIES.indexOf(a.modality) - rentals.MODALITIES.indexOf(b.modality) || a.date.localeCompare(b.date));
-    const dueDate = items.map(item => item.date).sort()[0];
+    const dueDate = rentals.collectionDueDate(items);
     const state = periodState(items, dueDate, today);
     const totals = new Map();
     items.filter(item => item.status !== 'cancelled').forEach(item => {
@@ -82,10 +83,10 @@ function rentPeriods(db, userId, declaration, { from, to, today, view = alerts.r
       row.expectedMinor += item.rentMinor; row.collectedMinor += item.paidMinor; row.remainingMinor += item.remainingMinor;
       totals.set(item.currencyCode, row);
     });
-    const monthKeys = [...new Set(items.filter(item => item.status !== 'cancelled').map(item => `${declaration.id}|${item.date}`))];
+    const monthKey = state === 'cancelled' ? null : rentals.collectionMonthKey({ declarationId: declaration.id }, dueDate);
     return {
       period, dueDate, state, overdue: state === 'overdue' || (state === 'partial' && dueDate < today),
-      monthKey: monthKeys[0] || null, monthKeys,
+      monthKey, monthKeys: monthKey ? [monthKey] : [],
       parts: items.map(item => ({
         modality: item.modality, modalityLabel: MODALITY_LABEL[item.modality] || item.modality, contractId: item.contractId,
         occurrenceId: item.id, date: item.date, currencyCode: item.currencyCode, state: partState(item),
@@ -168,7 +169,7 @@ function rentalAlerts(db, userId, declaration, contractIds) {
       : ['contract_expiry', 'rent_adjustment_due'].includes(alert.type) ? contractIds.has(alert.contractId) : true))
     .map(alert => ({
       id: alert.id, type: alert.type, date: alert.date, status: alert.status, message: alert.message, title: alert.title,
-      action: ALERT_ACTIONS[alert.type], refs: { obligationId: alert.obligationId || null, occurrenceId: alert.occurrenceId || null, monthKey: alert.monthKey || null, contractId: alert.contractId || null, assetId: alert.assetId || null }
+      action: ALERT_ACTIONS[alert.type], refs: { obligationId: alert.obligationId || null, occurrenceId: alert.occurrenceId || alert.rentOccurrenceId || null, monthKey: alert.monthKey || null, contractId: alert.contractId || null, assetId: alert.assetId || null }
     }));
 }
 

@@ -140,7 +140,7 @@ describe('Unified alerts API', () => {
     const created = await agent.post(url).send({ tenantEntityId: tenantId, notes: 'Resuelto', period: day(3).slice(0, 7), amount: 85 });
     expect(created.status).toBe(201);
     expect(forObligation(await alerts(), obligation)).toHaveLength(0);
-    expect((await agent.delete(url).send({ reason: 'Prueba' })).status).toBe(200);
+    expect((await agent.delete(url).send({ resolutionId: created.body.resolution.id, reason: 'Prueba' })).status).toBe(200);
     pending = forObligation(await alerts(), obligation);
     expect(types(pending)).toEqual(['tenant_obligation_pending']);
   });

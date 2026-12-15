@@ -216,15 +216,18 @@ const RentalPeriods = {
     const add = (label, handler, className = 'btn btn-secondary btn-sm') => buttons.push(create('button', { className, type: 'button', textContent: label, 'aria-label': `${label}: ${item.concept}`, onClick: handler }));
     if (item.actions.includes('pay')) add('Registrar pago', () => AssetHistory.payObligation(row, () => ctx.reopen()));
     if (item.actions.includes('resolve')) add('Resolver', () => AssetHistory.resolveObligation(row, () => ctx.reopen()));
-    if (item.actions.includes('unresolve')) add('Anular resolución', () => this.unresolve(item, ctx), 'btn btn-ghost btn-sm');
+    if (item.actions.includes('unresolve')) (item.resolutions || []).forEach((receipt, i, all) => {
+      const label = all.length === 1 ? 'Anular resolución' : `Anular resolución ${i + 1} · ${formatDate(receipt.resolvedAt)} · ${this.money(receipt.amount, item.currencyCode)}`;
+      add(label, () => this.unresolve(item, ctx, receipt), 'btn btn-ghost btn-sm');
+    });
     AssetHistory.revertButtons({ ...item, kind: 'obligation' }, () => ctx.reload({ tab: 'periodos' })).forEach(button => buttons.push(button));
     return buttons;
   },
 
-  async unresolve(item, ctx) {
+  async unresolve(item, ctx, receipt) {
     await UndoDialog.open({
-      type: 'obligation.resolution', obligationId: item.refs.obligationId, occurrenceId: item.refs.occurrenceId, title: 'Anular resolución', confirmLabel: 'Anular resolución',
-      message: `Vas a anular la resolución de "${item.concept}". El vencimiento vuelve a quedar pendiente de resolver.`
+      type: 'obligation.resolution', obligationId: item.refs.obligationId, occurrenceId: item.refs.occurrenceId, resolutionId: receipt.id, title: 'Anular resolución', confirmLabel: 'Anular resolución',
+      message: `Vas a anular solo el pago del inquilino de "${item.concept}" del ${formatDate(receipt.resolvedAt)} por ${this.money(receipt.amount, item.currencyCode)}. ${receipt.notes}`
     }, { onDone: () => ctx.reload({ tab: 'periodos' }) });
   },
 
@@ -232,7 +235,8 @@ const RentalPeriods = {
     const box = create('div', { className: 'period-actions', style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } });
     const label = formatMonthLabel(period.period);
     if (!ctx.readOnly) {
-      if (period.actions.includes('collect') && period.monthKey) box.appendChild(create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Registrar cobro', 'aria-label': `Registrar cobro de ${label}`, onClick: () => this.collectMonth(ctx.assetId, period.monthKey, () => ctx.reload({ tab: 'periodos' })) }));
+      const openIds = (period.visibleParts || period.parts).filter(part => part.actionable && part.remaining > 0).map(part => part.occurrenceId);
+      if (period.actions.includes('collect') && period.monthKey && openIds.length) box.appendChild(create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Registrar cobro', 'aria-label': `Registrar cobro de ${label}`, onClick: () => this.collectMonth(ctx.assetId, period.monthKey, () => ctx.reload({ tab: 'periodos' }), { occurrenceIds: openIds }) }));
       if (period.actions.includes('undo-collect')) {
         const undo = this.undoCollections([...new Set(period.collections.map(item => item.groupId || item.id))], () => ctx.reload({ tab: 'periodos' }), 'Se deshacen los cobros de este mes y vuelve a quedar pendiente de cobro.');
         if (undo) box.appendChild(undo);
@@ -272,7 +276,8 @@ const RentalPeriods = {
     section('Obligaciones', obligations.length ? obligations.map(item => create('div', { style: { display: 'grid', gap: '2px' } }, [this.obligationLine(item, ctx),
       ...(item.payments || []).map(payment => text(`Pago ${formatDate(payment.date)} · ${this.money(payment.amount, item.currencyCode)}${payment.accountName ? ` · ${payment.accountName}` : ''}`)),
       ...(item.reversals || []).map(reversal => text(`Pago revertido${reversal.reason ? ` · ${reversal.reason}` : ''}`)),
-      ...(item.resolution ? [text(`Resuelto el ${formatDate(item.resolution.resolvedAt)} · ${this.money(item.resolution.amount, item.currencyCode)}`)] : [])
+      ...(item.resolutions || []).map(receipt => text(`Pago del inquilino ${formatDate(receipt.resolvedAt)} · ${this.money(receipt.amount, item.currencyCode)}`)),
+      ...(item.tenantRemainingAmount > 0 ? [text(`Pendiente del inquilino: ${this.money(item.tenantRemainingAmount, item.currencyCode)}`)] : [])
     ])) : [text('No hay obligaciones en este período.')]);
     section('Cobros registrados', period.collections.length ? period.collections.map(item => text(`${formatDate(item.date)} · ${this.money(item.amount, item.currencyCode)}${item.modality ? ` · ${modalityLabel(item.modality)}` : ''}${item.accountName ? ` · ${item.accountName}` : ''}${item.paymentMethod ? ` · ${item.paymentMethod}` : ''}${item.cheque ? ` · ${this.chequeText(item.cheque)}` : ''}`)) : [text('Sin cobros registrados.')]);
     if (period.unapplied.length) section('Saldo sin aplicar', period.unapplied.map(item => text(`Cobro del ${formatDate(item.date)} con ${this.money(item.amount, item.currencyCode)} sin aplicar a un período.`)));
@@ -383,13 +388,17 @@ const RentalPeriods = {
   // (with "Cheque" and its "Días") and destination account, plus an optional receipt. Each line becomes its own
   // income transaction; all of them are grouped in one collection, so "Deshacer cobro" undoes them together.
   // A lower amount asks whether it is a partial payment; the period then stays "Parcialmente cancelado".
-  async collectMonth(assetId, monthKey, onDone = null, selectedContractId = null) {
+  async collectMonth(assetId, monthKey, onDone = null, { occurrenceIds, selectedOccurrenceId, selectedContractId, dueDate } = {}) {
     try {
       const [months, accounts, paymentMethods] = await Promise.all([API.rentals.months(assetId), API.accounts.list(), API.finance.paymentMethods().catch(() => [])]);
-      const month = (months || []).find(item => item.key === monthKey);
-      const open = month ? month.parts.filter(part => part.remainingMinor > 0) : [];
+      const calendarKey = monthKey?.replace(/(\|\d{4}-\d{2})-\d{2}$/, '$1');
+      const month = (months || []).find(item => item.key === monthKey || item.key === calendarKey);
+      const monthOpen = month?.parts.filter(part => part.remainingMinor > 0) || [];
+      const open = monthOpen.filter(part => (!occurrenceIds || occurrenceIds.includes(part.occurrenceId)) && (!dueDate || part.date === dueDate));
       if (!open.length) { showToast('Ese mes ya no tiene saldo pendiente de cobro', 'error'); return; }
-      if (selectedContractId && !open.some(part => part.contractId === selectedContractId)) {
+      const hasSelection = selectedOccurrenceId || selectedContractId;
+      const isSelected = part => selectedOccurrenceId ? part.occurrenceId === selectedOccurrenceId : part.contractId === selectedContractId;
+      if (hasSelection && !open.some(isSelected)) {
         showToast('Esa modalidad ya no tiene saldo pendiente de cobro', 'error');
         return;
       }
@@ -397,7 +406,7 @@ const RentalPeriods = {
       const owners = open.some(part => (part.tenantIds || []).length) ? await API.owners.list().catch(() => []) : [];
       const body = create('div', { style: { maxHeight: '65vh', overflowY: 'auto', display: 'grid', gap: '10px' } });
       if (open.length > 1) body.appendChild(create('p', { textContent: 'Marcá las modalidades que querés cobrar. Cada una se registra como un ingreso en la cuenta elegida.' }));
-      if (month.status === 'partially_collected') body.appendChild(create('p', { className: 'text-muted', dataset: { partialNotice: 'true' }, textContent: `Parcialmente cancelado: saldo pendiente ${(month.totals || []).filter(row => row.remainingMinor > 0).map(row => formatearMonedaConCodigo(row.remainingAmount, row.currencyCode)).join(' + ')}.` }));
+      if (month.status === 'partially_collected' && open.length === monthOpen.length) body.appendChild(create('p', { className: 'text-muted', dataset: { partialNotice: 'true' }, textContent: `Parcialmente cancelado: saldo pendiente ${(month.totals || []).filter(row => row.remainingMinor > 0).map(row => formatearMonedaConCodigo(row.remainingAmount, row.currencyCode)).join(' + ')}.` }));
       const methodList = create('datalist', { id: `rent-methods-${month.date}` });
       [...new Set(['Transferencia', 'Efectivo', 'Cheque', ...paymentMethods.map(item => item.name)])].forEach(name => methodList.appendChild(create('option', { value: name })));
       body.appendChild(methodList);
@@ -443,13 +452,14 @@ const RentalPeriods = {
           ? `Parcialmente cancelado · saldo pendiente ${formatearMonedaConCodigo(part.remainingAmount, currency)}`
           : `pendiente ${formatearMonedaConCodigo(part.remainingAmount, currency)}`;
         const selected = create('input', { type: 'checkbox', dataset: { rentSelected: 'true' } });
-        selected.checked = !selectedContractId || part.contractId === selectedContractId;
+        selected.checked = !hasSelection || isSelected(part);
         const fields = create('div', { style: { display: 'grid', gap: '6px' } }, [
           field(`Importe (${currency})`, amount), field('Clasificación', kind), iva,
           field('Fecha de cobro', date), field('Medio de cobro', method), chequeBox, field(`Cuenta de destino (${currency})`, account), tenantAccount.box
         ]);
         const line = create('fieldset', { className: 'card', style: { padding: '10px' }, dataset: { rentLine: part.modality || 'alquiler' } }, [
           create('legend', {}, [create('label', {}, [selected, ` Cobrar ${label}`])]),
+          ...(part.date ? [create('p', { className: 'text-muted', textContent: `Vencimiento: ${formatDate(part.date)}` })] : []),
           create('p', { className: 'text-muted', textContent: pending, dataset: { rentPending: 'true' } }),
           fields
         ]);
@@ -509,7 +519,7 @@ const RentalPeriods = {
           if (onDone) await onDone();
         } catch (error) { submit.disabled = false; showError(error.message); }
       });
-      Modal.push(`Registrar cobro · mes ${formatDate(month.date)}`, body, { footer: create('div', {}, [submit]) });
+      Modal.push(`Registrar cobro · ${formatMonthLabel(month.period || month.date.slice(0, 7))}`, body, { footer: create('div', {}, [submit]) });
     } catch (error) { showToast(`No se pudo abrir el cobro: ${error.message}`, 'error'); }
   },
 
@@ -752,7 +762,7 @@ const MonthlySheet = {
     const add = (label, handler, className = 'btn btn-primary btn-sm') => buttons.push(create('button', { className, type: 'button', textContent: label, 'aria-label': `${label}: ${row.concept}`, dataset: { sheetAction: label }, onClick: handler }));
     if (actions.includes('pay')) add('Registrar pago', () => AssetHistory.payObligation(row, ctx.afterDone));
     if (actions.includes('resolve')) add('Resolver', () => AssetHistory.resolveObligation(row, ctx.afterDone), 'btn btn-secondary btn-sm');
-    if (actions.includes('collect') && row.refs.monthKey) add('Registrar cobro', () => AssetsPage.showRentMonthModal(row.refs.assetId, row.refs.monthKey, ctx.afterDone));
+    if (actions.includes('collect') && row.refs.monthKey) add('Registrar cobro', () => AssetsPage.showRentMonthModal(row.refs.assetId, row.refs.monthKey, ctx.afterDone, { dueDate: row.date }));
     AssetHistory.actionProviders.forEach(provider => buttons.push(...(provider(row, ctx) || [])));
     return buttons;
   },

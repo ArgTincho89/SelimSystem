@@ -2,6 +2,12 @@
 
 ## [Sin publicar]
 
+- Si el inquilino paga una parte de una obligación, ahora ves cuánto falta y podés registrar el resto. Podés anular cada pago por separado. Los pagos anteriores también se tienen en cuenta al calcular el saldo.
+- Al marcar un cheque de alquiler como cobrado o deshacer la marca, los otros cheques siguen como estaban.
+- Podés cobrar las modalidades del mismo alquiler aunque venzan en días distintos del mes. Se respeta el vencimiento elegido y se evita mezclar meses o alquileres por error.
+- Si una categoría tiene subcategorías o se está usando, la aplicación te avisa antes de borrarla.
+- En Logs, los reintentos reconocidos ya no aparecen como pagos repetidos y ordenar los bienes tiene su propia descripción.
+
 - Los filtros se aplican al cambiar los campos y se conservan al cerrar una acción, junto con la posición de la lista.
 - Cada modalidad de un alquiler tiene su propio aviso de cobro pendiente. Podés elegir qué modalidades cobrar juntas y cuáles dejar pendientes.
 

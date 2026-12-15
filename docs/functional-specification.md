@@ -408,11 +408,13 @@ Ejemplo: la electricidad de un departamento debe pagarla el inquilino.
 5. El propietario entra a la ficha del inmueble.
 6. Abre la obligación de electricidad.
 7. Selecciona el vencimiento correspondiente.
-8. Registra que fue pagado.
-9. Adjunta el comprobante recibido.
-10. El aviso deja de aparecer como pendiente.
+8. Registra el importe de ese pago, la fecha y una nota.
+9. Puede adjuntar el comprobante recibido.
+10. Si queda saldo, el vencimiento figura como parcial y conserva el aviso dentro del plazo configurado. Cada pago adicional se registra sobre el mismo vencimiento. Si ya pasó la fecha, conserva también la condición de vencido.
+11. Cuando los pagos vigentes cubren la parte del inquilino, se cierra el aviso. En obligaciones compartidas se controla por separado la parte del propietario y se muestra el aviso del inquilino cuando el propietario ya no tiene saldo pendiente.
+12. Se puede anular un pago específico con motivo obligatorio. Se recalcula la diferencia sin tocar los demás pagos.
 
-En este caso, no necesariamente se registra una transacción financiera, porque el dinero puede no haber pasado por una cuenta del propietario. Pero sí debe quedar registrado:
+Los pagos del inquilino no generan movimientos en las cuentas del propietario. Para cada pago queda registrado lo siguiente.
 
 - Qué obligación se cumplió.
 - Qué inquilino la pagó.
@@ -492,7 +494,10 @@ Esta vista debe permitir entender rápidamente la situación económica y operat
 - Un mismo proveedor puede tener múltiples obligaciones, una por cada bien.
 - Cada obligación debe poder tener su propio número de cuenta, contrato, medidor, póliza o identificación.
 - Cada obligación debe poder definir quién es el responsable de pagarla.
-- Si la obligación es del inquilino, el sistema debe solicitar y registrar el comprobante de pago.
+- Los pagos del inquilino se acumulan por vencimiento. El saldo pendiente es la diferencia entre su parte y la suma de los pagos vigentes, con un mínimo de cero. Un primer pago exclusivamente del inquilino puede superar la estimación. Los demás se limitan al saldo correspondiente.
+- El cobro mensual de alquiler agrupa una línea por modalidad de la misma declaración y mes calendario. Cada línea conserva su vencimiento. La acreditación de cada cheque se confirma o deshace por separado.
+- El sistema impide eliminar categorías con subcategorías o referencias en movimientos, comisiones, proveedores, obligaciones, metas y planes de cuotas.
+- El historial distingue el reordenamiento de bienes de la edición individual. Los reintentos que el servidor reconoce como ya procesados no duplican el registro de éxito.
 - Si la obligación es del propietario, el sistema debe permitir registrar el pago, la cuenta, el método y el comprobante.
 - Las cuotas de tarjeta deben aparecer como compromisos futuros hasta que se confirmen o contabilicen.
 - Los comprobantes deben poder adjuntarse a vencimientos concretos, no solamente a obligaciones genéricas.

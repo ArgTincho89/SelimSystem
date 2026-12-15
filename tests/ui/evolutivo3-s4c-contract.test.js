@@ -9,7 +9,7 @@ const monthDialog = () => {
 describe('Evolutivo 3 S4c month-level rent UI contract', () => {
   it('Avisos opens the month dialog with the alert contract selected', () => {
     const alerts = read('js/pages/alerts.js');
-    expect(alerts).toContain('showRentMonthModal(alert.assetId, alert.monthKey, () => this.reload(), alert.contractId)');
+    expect(alerts).toContain('showRentMonthModal(alert.assetId, alert.monthKey, () => this.reload(), { selectedOccurrenceId: alert.rentOccurrenceId, selectedContractId: alert.contractId })');
   });
   // Rental batch: each modality now has its own date, payment method and destination account.
   it('the month dialog has one MoneyInput + A/B line per modality with its own date, method and account', () => {

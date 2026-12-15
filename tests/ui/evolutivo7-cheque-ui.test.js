@@ -20,7 +20,7 @@ describe('Evolutivo 7 cheque alerts and undo', () => {
     expect(actions.map(([label]) => label)).toEqual(['Marcar como cobrado', 'Ver cobro', 'Ver bien']);
     await actions[0][1]();
     expect(ConfirmDialog.open.mock.calls[0][0].details).toEqual(expect.arrayContaining([['Bien', 'Casa'], ['Inquilino', 'Ana']]));
-    expect(API.rentals.markChequeCashed).toHaveBeenCalledWith('g1');
+    expect(API.rentals.markChequeCashed).toHaveBeenCalledWith('c1');
     expect(AlertsPage.reload).toHaveBeenCalled();
     actions[1][1]();
     expect(AssetsPage.showCollectionView).toHaveBeenCalledWith('g1');

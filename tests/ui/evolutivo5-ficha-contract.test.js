@@ -57,8 +57,8 @@ describe('Evolutivo 5 asset ficha redesign contract', () => {
     expect(ficha).toContain("textContent: 'Resolver'");
     expect(ficha).toContain("textContent: 'Editar obligación'");
     expect(ficha).toContain("textContent: 'Agregar obligación'");
-    expect(ficha).toContain('!tenantSide && next.status');
-    expect(ficha).toContain('tenantSide && !next.resolution');
+    expect(ficha).toContain('!tenantSide && next.remainingAmount');
+    expect(ficha).toContain('next?.tenantRemainingAmount > 0');
     expect(ficha).toContain('ObligationsPage.pay(obligation, occurrence, reload)');
     expect(ficha).toContain('ObligationsPage.showResolveModal(obligation, occurrence, reload)');
   });

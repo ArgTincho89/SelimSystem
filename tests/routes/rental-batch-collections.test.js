@@ -154,11 +154,15 @@ describe('Rental batch: overlaps, early end, schedule and per-modality collectio
     });
 
     test('replays idempotently and rejects key reuse with other lines', async () => {
+      const successCount = f.db.findAll('activityLogs', f.userId).filter(item => item.action === 'rental.collection' && item.outcome === 'success').length;
       const first = await collectMonth(lines(), 'month-replay-key');
+      expect(f.db.findAll('activityLogs', f.userId).filter(item => item.action === 'rental.collection' && item.outcome === 'success')).toHaveLength(successCount + 1);
       const replay = await collectMonth(lines(), 'month-replay-key');
       expect(replay.status).toBe(200);
       expect(replay.body).toMatchObject({ id: first.body.id, replayed: true });
+      expect(f.db.findAll('activityLogs', f.userId).filter(item => item.action === 'rental.collection' && item.outcome === 'success')).toHaveLength(successCount + 1);
       expect((await collectMonth(lines().slice(0, 1), 'month-replay-key')).status).toBe(409);
+      expect(f.db.findAll('activityLogs', f.userId).some(item => item.action === 'rental.collection' && item.outcome === 'failure')).toBe(true);
       expect(f.db.findAll('rentCollectionGroups', f.userId)).toHaveLength(1);
     });
 

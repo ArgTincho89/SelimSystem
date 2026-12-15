@@ -246,7 +246,7 @@ const AssistantRunner = (() => {
       const tail = final
         ? (flow.finalNote || 'Esta acción no se puede deshacer automáticamente.')
         : 'Si fue un error, tocá «Deshacer última acción» y lo deshago.';
-      emit({ type: 'done', text: `${flow.success(ctx)} ${tail}`, saved: true });
+      emit({ type: 'done', text: `${flow.success(ctx, saved)} ${tail}`, saved: true });
       if (failed) emit({ type: 'error', text: `Ojo: una parte no se guardó (${failed.error.message}).` });
       st.ctx = null;
       showMenu(F.MENUS[flow.group] ? flow.group : 'root', '¿Algo más?');

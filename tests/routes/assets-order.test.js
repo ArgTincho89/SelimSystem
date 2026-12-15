@@ -31,6 +31,8 @@ describe('Asset card order', () => {
     const map = await ids();
     const res = await agent.put('/api/assets/order').send({ ids: [map.D, map.A, map.C, map.B] });
     expect(res.status).toBe(200);
+    const successLog = (await agent.get('/api/activity-logs')).body.items[0];
+    expect(successLog).toMatchObject({ action: 'asset.order', entityType: null, entityId: null, outcome: 'success' });
     expect(await names()).toEqual(['D', 'A', 'C', 'B']);
     await agent.post('/api/assets').send({ type: 'immovable', name: 'E', propertyType: 'Apartment', usageStatus: 'vacant' });
     expect(await names()).toEqual(['D', 'A', 'C', 'B', 'E']);
@@ -51,7 +53,10 @@ describe('Asset card order', () => {
     [{ ids: [1] }, 400],
     [{ ids: ['missing'] }, 400]
   ])('rejects invalid payload %p', async (body, status) => {
-    expect((await agent.put('/api/assets/order').send(body)).status).toBe(status);
+    const response = await agent.put('/api/assets/order').send(body);
+    expect(response.status).toBe(status);
+    const failureLog = (await agent.get('/api/activity-logs')).body.items[0];
+    expect(failureLog).toMatchObject({ action: 'asset.order', entityType: null, entityId: null, outcome: 'failure' });
   });
 
   it('does not let another user reorder these assets', async () => {

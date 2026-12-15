@@ -357,8 +357,8 @@ const RentalModal = {
     return body;
   },
 
-  async collect(ctx, monthKey, selectedContractId = null) {
-    await RentalPeriods.collectMonth(ctx.assetId, monthKey, () => ctx.reload(), selectedContractId);
+  async collect(ctx, monthKey, selection) {
+    await RentalPeriods.collectMonth(ctx.assetId, monthKey, () => ctx.reload(), selection);
   },
 
   // Resumen: general state, one card per active modality, collection progress and alerts (only when they apply).
@@ -486,7 +486,7 @@ const RentalModal = {
   runAlert(ctx, alert) {
     const row = { refs: { obligationId: alert.refs.obligationId, occurrenceId: alert.refs.occurrenceId }, date: alert.date };
     const after = () => ctx.reload();
-    if (alert.action === 'collect') return this.collect(ctx, alert.refs.monthKey, alert.refs.contractId);
+    if (alert.action === 'collect') return this.collect(ctx, alert.refs.monthKey, { selectedOccurrenceId: alert.refs.occurrenceId, selectedContractId: alert.refs.contractId });
     if (alert.action === 'pay') return AssetHistory.payObligation(row, after);
     if (alert.action === 'resolve') return AssetHistory.resolveObligation(row, after);
     if (alert.action === 'attach-receipt') return AssetHistory.attachReceipt(row, after);

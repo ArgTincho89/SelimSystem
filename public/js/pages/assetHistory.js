@@ -166,14 +166,15 @@ const AssetHistory = {
     (row.parts || []).forEach(part => line(part.modalityLabel, `${this.amountText(part.amount, part.currencyCode)} · ${part.classification} · ${row.kind === 'rent' ? rentStatusLabel(part.state) : statusLabel(part.state)}`));
     if (row.previousAmount !== undefined) line('Importe anterior', this.amountText(row.previousAmount, row.currencyCode));
     panel.appendChild(create('strong', { textContent: row.kind === 'rent' ? 'Cobros registrados' : 'Pagos registrados' }));
-    if (!row.payments.length) panel.appendChild(create('span', { className: 'text-muted', textContent: row.kind === 'rent' ? 'Sin cobros registrados.' : 'Sin pagos registrados.' }));
+    if (!row.payments.length && !row.resolutions?.length) panel.appendChild(create('span', { className: 'text-muted', textContent: row.kind === 'rent' ? 'Sin cobros registrados.' : 'Sin pagos registrados.' }));
     row.payments.forEach(payment => {
       const parts = [`${formatDate(payment.date)} · ${this.amountText(payment.amount, payment.currencyCode || row.currencyCode)}`,
         payment.accountName ? `Cuenta: ${payment.accountName}` : '', payment.paymentMethod ? `Medio: ${payment.paymentMethod}` : '',
         payment.title ? `Título: ${payment.title}` : '', payment.notes ? `Notas: ${payment.notes}` : ''].filter(Boolean);
       panel.appendChild(create('div', { className: 'text-muted', textContent: parts.join(' · ') }));
     });
-    if (row.resolution) panel.appendChild(create('div', { className: 'text-muted', textContent: `Resuelto el ${formatDate(row.resolution.resolvedAt)} por ${this.amountText(row.resolution.amount, row.currencyCode)}${row.resolution.notes ? ` · ${row.resolution.notes}` : ''}` }));
+    (row.resolutions || []).forEach((receipt, i) => panel.appendChild(create('div', { className: 'text-muted', textContent: `Pago del inquilino ${i + 1} · ${formatDate(receipt.resolvedAt)} · ${this.amountText(receipt.amount, row.currencyCode)} · ${receipt.notes}` })));
+    if (row.tenantRemainingAmount > 0) line('Pendiente del inquilino', this.amountText(row.tenantRemainingAmount, row.currencyCode));
     (row.voidedResolutions || []).forEach(voided => panel.appendChild(create('div', { className: 'text-muted', dataset: { voidedResolution: voided.id },
       textContent: `Resolución anulada${voided.voidedAt ? ` el ${formatDate(voided.voidedAt)}` : ''}${voided.voidReason ? ` · Motivo: ${voided.voidReason}` : ''}` })));
     if (row.reversals.length) {
@@ -202,7 +203,7 @@ const AssetHistory = {
     const actions = row.actions || [];
     if (actions.includes('pay')) action('Registrar pago', () => this.payObligation(row, afterDone));
     if (actions.includes('resolve')) action('Resolver', () => this.resolveObligation(row, afterDone), 'btn btn-secondary btn-sm');
-    if (actions.includes('collect') && row.refs.monthKey) action('Registrar cobro', () => AssetsPage.showRentMonthModal(row.refs.assetId, row.refs.monthKey, afterDone));
+    if (actions.includes('collect') && row.refs.monthKey) action('Registrar cobro', () => AssetsPage.showRentMonthModal(row.refs.assetId, row.refs.monthKey, afterDone, { dueDate: row.date }));
     if (row.refs.occurrenceId && row.kind === 'obligation') {
       action('Adjuntar comprobante', () => this.attachReceipt(row, afterDone), 'btn btn-ghost btn-sm');
       action('Agregar nota', () => this.addNote(row, afterDone), 'btn btn-ghost btn-sm');
@@ -218,12 +219,15 @@ const AssetHistory = {
   undoButtons(row, afterDone) {
     const actions = row.actions || [];
     const buttons = this.revertButtons(row, afterDone);
-    const button = (descriptor, aria) => create('button', {
-      className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Deshacer', 'aria-label': aria, dataset: { historyAction: 'undo' },
+    const button = (descriptor, aria, textContent = 'Deshacer') => create('button', {
+      className: 'btn btn-secondary btn-sm', type: 'button', textContent, 'aria-label': aria, dataset: { historyAction: 'undo' },
       onClick: () => UndoDialog.open(descriptor, { onDone: afterDone })
     });
     if (row.kind === 'obligation' && actions.includes('unresolve')) {
-      buttons.push(button({ type: 'obligation.resolution', obligationId: row.refs.obligationId, occurrenceId: row.refs.occurrenceId }, `Deshacer resolución de ${row.concept}`));
+      (row.resolutions || []).forEach((receipt, i) => {
+        const label = `Deshacer pago del inquilino ${i + 1} · ${formatDate(receipt.resolvedAt)} · ${this.amountText(receipt.amount, row.currencyCode)}`;
+        buttons.push(button({ type: 'obligation.resolution', obligationId: row.refs.obligationId, occurrenceId: row.refs.occurrenceId, resolutionId: receipt.id, message: `${label} · ${row.concept}. ${receipt.notes}` }, label, row.resolutions.length > 1 || buttons.length ? label : 'Deshacer'));
+      });
     }
     if (actions.includes('undo-collect') && row.refs.collectionIds?.length) {
       buttons.push(button({ type: 'rental.collection', collectionIds: row.refs.collectionIds, message: this.UNDO_COLLECTION_NOTE }, `Deshacer cobro de ${row.concept}`));

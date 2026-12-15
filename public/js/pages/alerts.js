@@ -211,7 +211,7 @@ const AlertsPage = {
       details: [['Bien', alert.assetName], ['Inquilino', (alert.tenantNames || []).join(', ')], ['Período', alert.period ? formatMonthLabel(alert.period) : ''], ['Importe', formatearMonedaConCodigo(alert.amount, alert.currencyCode)], ['Fecha de cobro', formatDate(alert.date)]]
     });
     if (!confirmed) return;
-    await API.rentals.markChequeCashed(alert.groupId || alert.collectionId);
+    await API.rentals.markChequeCashed(alert.collectionId);
     showToast('Cheque marcado como cobrado');
     await this.reload();
   },
@@ -236,7 +236,7 @@ const AlertsPage = {
   },
 
   async collectRent(alert) {
-    await AssetsPage.showRentMonthModal(alert.assetId, alert.monthKey, () => this.reload(), alert.contractId);
+    await AssetsPage.showRentMonthModal(alert.assetId, alert.monthKey, () => this.reload(), { selectedOccurrenceId: alert.rentOccurrenceId, selectedContractId: alert.contractId });
   },
 
   async postInstallment(alert) {

@@ -92,8 +92,15 @@ const AssistantFlows = (() => {
   const shown = obligation => (typeof ObligationsPage !== 'undefined' ? ObligationsPage.selectOccurrences(obligation.occurrences || []) : []);
   const payable = obligation => shown(obligation).filter(occ => !PAID.includes(occ.status)
     && !tenantOnly(obligation, occ) && (occ.tenantDueAmount === undefined || occ.remainingAmount > 0));
-  const resolvable = obligation => shown(obligation).filter(occ => occ.tenantDueAmount !== undefined && !occ.resolution && occ.status !== 'cancelled');
-  const withPayments = obligation => (obligation.occurrences || []).filter(occ => !tenantOnly(obligation, occ) && !occ.resolution && (occ.paymentIds || []).length)
+  const resolvable = obligation => shown(obligation).filter(occ => occ.tenantRemainingAmount > 0 && occ.status !== 'cancelled');
+  const tenantBalanceMessage = (saved = []) => {
+    const occurrence = saved.find(entry => entry.result?.resolution)?.result.occurrence;
+    if (occurrence?.tenantRemainingAmount === 0) return ' El inquilino completó su parte.';
+    return occurrence?.tenantRemainingAmount > 0
+      ? ` Al inquilino le queda por pagar ${money(occurrence.tenantRemainingAmount, occurrence.currencyCode)}.`
+      : '';
+  };
+  const withPayments = obligation => (obligation.occurrences || []).filter(occ => !tenantOnly(obligation, occ) && (occ.paymentIds || []).length)
     .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
   const withResolution = obligation => (obligation.occurrences || []).filter(occ => occ.resolution).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
   const cancellable = obligation => shown(obligation).filter(occ => !PAID.includes(occ.status) && !occ.resolution && !(occ.paymentIds || []).length);
@@ -495,15 +502,17 @@ const AssistantFlows = (() => {
         why: 'Te muestro los meses que todavía no están cobrados del todo. Los vencidos aparecen primero.',
         options: async () => {
           const months = await cached(ctx, `months:${ctx.a.asset}`, () => API.rentals.months(ctx.a.asset));
-          const limit = shift(today(), { days: 45 });
-          return months.filter(item => !['collected', 'cancelled'].includes(item.status) && item.date <= limit)
-            .sort((a, b) => a.date.localeCompare(b.date))
-            .map(item => {
-              const pending = (item.parts || []).filter(part => Number(part.remainingAmount) > 0)
-                .map(part => `${modalityTitle(part.modality)} ${money(part.remainingAmount, part.currencyCode)}`).join(' + ');
-              const late = item.date < today() ? ' · vencido' : '';
-              return { value: item.key, label: `${monthName(item.period || item.date)} — vence el ${day(item.date)}`, hint: `Falta cobrar ${pending}${late}` };
-            });
+          const currentDate = today();
+          const limit = shift(currentDate, { days: 45 });
+          return months.flatMap(item => {
+            const pending = (item.parts || []).filter(part => Number(part.remainingAmount) > 0);
+            if (!pending.length) return [];
+            const dates = pending.map(part => part.date || item.date).sort();
+            if (dates[0] > limit) return [];
+            const amounts = pending.map(part => `${modalityTitle(part.modality)} ${money(part.remainingAmount, part.currencyCode)} (vence el ${day(part.date || item.date)})`).join(' + ');
+            const late = dates[0] < currentDate ? ' · vencido' : '';
+            return [{ date: dates[0], value: item.key, label: monthName(item.period || item.date), hint: `Falta cobrar ${amounts}${late}` }];
+          }).sort((a, b) => a.date.localeCompare(b.date));
         },
         empty: 'Ese alquiler no tiene meses pendientes de cobro por ahora.',
         apply: async (c, value) => {
@@ -511,7 +520,7 @@ const AssistantFlows = (() => {
           const row = dialog && dialog.querySelector(`tr[data-rent-month="${CSS.escape(value)}"]`);
           D.focus(row);
           const button = row && $$('button', row).find(item => item.textContent.trim() === 'Registrar cobro');
-          if (c.preset.contractId) await RentalPeriods.collectMonth(c.a.asset, value, null, c.preset.contractId);
+          if (c.preset.contractId) await RentalPeriods.collectMonth(c.a.asset, value, null, { selectedOccurrenceId: c.preset.occurrenceId, selectedContractId: c.preset.contractId });
           else if (button) await D.click(button);
           else await RentalPeriods.collectMonth(c.a.asset, value, null);
           await D.dialog('Registrar cobro', 12000);
@@ -528,7 +537,7 @@ const AssistantFlows = (() => {
           const selected = set.querySelector('[data-rent-selected]');
           if (ctx.preset.contractId && !selected.checked) return;
           const isSelected = () => selected.checked;
-          const inSet = label => () => D.field(D.top().querySelector(`fieldset[data-rent-line="${kind}"]`), label);
+          const inSet = label => () => D.field(set, label);
           if (sets.length > 1 && !ctx.preset.contractId) steps.push({
             key: `${kind}.selected`, type: 'choose', ask: `¿Te pagaron la modalidad ${L}?`,
             options: async () => [{ value: 'yes', label: 'Sí, registrar el cobro' }, { value: 'no', label: 'No, dejar pendiente' }],
@@ -782,13 +791,13 @@ const AssistantFlows = (() => {
     id: 'obl.resolve', group: 'obl', title: 'El inquilino pagó una cuenta',
     hint: 'Registrar el comprobante del inquilino',
     keywords: ['inquilino pago', 'inquilino pagó', 'pagó el inquilino', 'comprobante del inquilino', 'resolver', 'a cargo del inquilino'],
-    intro: 'Vamos a registrar que el inquilino pagó una cuenta que está a su cargo. Esto no mueve dinero de tus cuentas: deja constancia del pago.',
+    intro: 'Vamos a registrar cuánto pagó el inquilino. Puede ser una parte o el total. El saldo de tus cuentas no cambia.',
     start: async () => D.go('/obligations'),
     steps: ctx => [
       assetStep(ctx, resolvable, 'Te muestro los bienes con cuentas a cargo del inquilino que esperan su comprobante.'),
       obligationStep(ctx, resolvable, '¿Qué cuenta pagó el inquilino?'),
       {
-        ...occurrenceStep(ctx, resolvable, '¿Qué vencimiento pagó?', 'tenantDueAmount'),
+        ...occurrenceStep(ctx, resolvable, '¿Qué vencimiento pagó?', 'tenantRemainingAmount'),
         apply: async c => {
           const { obligation, occurrence } = await obligationPair(c);
           ObligationsPage.showResolveModal(obligation, occurrence);
@@ -800,7 +809,7 @@ const AssistantFlows = (() => {
         apply: async (c, value) => D.set(D.field(D.top(), 'Inquilino'), value)
       }),
       formMoneyStep('amount', () => D.field(D.top(), 'Importe pagado por el inquilino'), '¿Cuánto pagó?', 'El importe que figura en su comprobante.',
-        { options: () => { const input = D.field(D.top(), 'Importe pagado por el inquilino'); const value = input && MoneyInput.value(input); return value ? [{ value, label: `Lo que le correspondía (${input.value})` }] : []; } }),
+        { options: () => { const input = D.field(D.top(), 'Importe pagado por el inquilino'); const value = input && MoneyInput.value(input); return value ? [{ value, label: `Todo lo pendiente (${input.value})` }] : []; } }),
       formDateStep('date', () => D.field(D.top(), 'Fecha de resolución'), '¿Qué día lo registrás?', 'Normalmente hoy, el día que recibiste el comprobante.'),
       formTextStep('notes', () => D.field(D.top(), 'Notas'), '¿Qué nota le pongo?', 'Es obligatoria. Por ejemplo: «Pagó con comprobante 1234».',
         { options: notesSuggestions(ctx, 'El inquilino pagó') })
@@ -808,10 +817,10 @@ const AssistantFlows = (() => {
     summary: ctx => ({
       title: 'Voy a registrar que el inquilino pagó',
       lines: [`Cuenta: ${ctx.labels.obligation}`, ctx.labels.occurrence, `Inquilino: ${ctx.labels.tenant}`, `Importe: ${ctx.labels.amount}`, `Fecha: ${day(ctx.a.date)}`, `Nota: ${ctx.a.notes}`],
-      note: 'No cambia saldos ni gastos: solo deja constancia y quita el aviso.'
+      note: 'Tus cuentas no cambian. Si falta una parte, el saldo seguirá pendiente.'
     }),
     commit: clickSave('Registrar resolución'),
-    success: ctx => `Listo: quedó registrado que el inquilino pagó ${ctx.labels.obligation}.`
+    success: (ctx, saved) => `Registré un pago de ${ctx.labels.amount} del inquilino para ${ctx.labels.obligation}.${tenantBalanceMessage(saved)}`
   });
 
   flow({
@@ -908,26 +917,35 @@ const AssistantFlows = (() => {
     id: 'obl.void', group: 'fix', final: true, title: 'Anular lo que pagó el inquilino',
     hint: 'Si registraste mal el comprobante del inquilino',
     keywords: ['anular resolucion', 'anular lo del inquilino', 'inquilino no pago'],
-    intro: 'Vamos a anular la constancia de que el inquilino pagó una cuenta. El vencimiento vuelve a figurar como pendiente de comprobante.',
+    intro: 'Vamos a elegir el pago del inquilino que querés anular. Después de confirmar, se recalcula cuánto falta pagar.',
     start: async () => D.go('/obligations'),
     steps: ctx => [
       assetStep(ctx, withResolution, 'Te muestro los bienes con pagos del inquilino registrados.'),
       obligationStep(ctx, withResolution, '¿Qué cuenta?'),
       {
-        ...occurrenceStep(ctx, withResolution, '¿Qué vencimiento?', 'tenantDueAmount'),
+        ...occurrenceStep(ctx, withResolution, '¿Qué vencimiento?', 'tenantPaidAmount'),
+        apply: async c => { c.cache.receipts = (await obligationPair(c)).occurrence.resolutions || []; }
+      },
+      {
+        key: 'receipt', type: 'choose', ask: '¿Qué pago del inquilino querés anular?', why: 'Los demás pagos quedan registrados.',
+        options: async c => c.cache.receipts.map((item, i) => ({
+          value: item.id, label: `Pago ${i + 1} · ${ObligationsPage.receiptLabel(item)}`, hint: item.notes
+        })),
         apply: async c => {
           const { obligation, occurrence } = await obligationPair(c);
-          ObligationsPage.voidResolution(obligation, occurrence);
+          const receipt = occurrence.resolutions.find(item => item.id === c.a.receipt);
+          if (!receipt) throw new Error('Ese pago ya no está disponible.');
+          ObligationsPage.voidResolution(obligation, occurrence, receipt);
           await D.dialog('Anular resolución', 10000);
         }
       },
       formTextStep('reason', () => D.top().querySelector('[data-undo-reason]'), '¿Por qué la anulás?', 'El motivo es obligatorio y queda en el historial.',
         { options: () => [{ value: 'Registrado por error', label: '«Registrado por error»' }, { value: 'El comprobante no era válido', label: '«El comprobante no era válido»' }] })
     ],
-    summary: ctx => ({ title: 'Voy a anular el pago del inquilino', lines: [`Cuenta: ${ctx.labels.obligation}`, ctx.labels.occurrence, `Motivo: ${ctx.a.reason}`] }),
+    summary: ctx => ({ title: 'Voy a anular el pago del inquilino', lines: [`Cuenta: ${ctx.labels.obligation}`, ctx.labels.occurrence, ctx.labels.receipt, `Motivo: ${ctx.a.reason}`] }),
     finalNote: 'No se puede deshacer automáticamente: si te equivocás, se vuelve a registrar con «El inquilino pagó una cuenta».',
     commit: async () => { const dialog = D.top(); await D.click(dialog.querySelector('[data-undo-confirm]')); return { dialog }; },
-    success: ctx => `Listo: anulé el pago del inquilino de ${ctx.labels.obligation}.`
+    success: (ctx, saved) => `Anulé el pago del inquilino de ${ctx.labels.obligation}.${tenantBalanceMessage(saved)}`
   });
 
   flow({
@@ -1363,7 +1381,7 @@ const AssistantFlows = (() => {
     obligation_overdue: alert => ({ flow: 'obl.pay', preset: { asset: alert.assetId || '__none__', obligation: alert.obligationId, occurrence: alert.occurrenceId } }),
     partial_payment: alert => ({ flow: 'obl.pay', preset: { asset: alert.assetId || '__none__', obligation: alert.obligationId, occurrence: alert.occurrenceId } }),
     tenant_obligation_pending: alert => ({ flow: 'obl.resolve', preset: { asset: alert.assetId || '__none__', obligation: alert.obligationId, occurrence: alert.occurrenceId } }),
-    rent_due: alert => ({ flow: 'rent.collect', preset: { asset: alert.assetId, month: alert.monthKey, contractId: alert.contractId } }),
+    rent_due: alert => ({ flow: 'rent.collect', preset: { asset: alert.assetId, month: alert.monthKey, contractId: alert.contractId, occurrenceId: alert.rentOccurrenceId } }),
     cheque_due: alert => ({ flow: 'alert.cheque', preset: { alert: alert.id } }),
     transaction_cheque_due: alert => ({ flow: 'alert.confirmCheque', preset: { alert: alert.id } })
   };

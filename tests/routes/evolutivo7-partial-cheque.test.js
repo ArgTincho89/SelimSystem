@@ -118,8 +118,9 @@ describe('Evolutivo 7: partial rent collections and cheques', () => {
 
       const cashed = await f.agent.post(`/api/rentals/collections/${soon.body.id}/cheque-cashed`).send({});
       expect(cashed.status).toBe(200);
+      expect(cashed.body).toMatchObject({ id: soon.body.collectionIds[0], collectionIds: [soon.body.collectionIds[0]] });
       expect(cashed.body.cashedAt).toBeTruthy();
-      expect(lastLog()).toMatchObject({ action: 'rental.cheque-cashed', undo: { type: 'rental.cheque', collectionId: soon.body.id } });
+      expect(lastLog()).toMatchObject({ action: 'rental.cheque-cashed', undo: { type: 'rental.cheque', collectionId: soon.body.collectionIds[0] } });
       expect(lastLog().message).toContain('Marcaste como cobrado el cheque del alquiler');
       expect(activityLog.isUndoable(f.db, f.userId, lastLog())).toBe(true);
       expect((await f.agent.get('/api/alerts?type=cheque_due')).body).toHaveLength(0);
@@ -132,6 +133,54 @@ describe('Evolutivo 7: partial rent collections and cheques', () => {
       expect(lastLog().message).toContain('motivo: Rebotó');
       expect((await f.agent.get('/api/alerts?type=cheque_due')).body).toHaveLength(1);
       expect((await f.agent.post(`/api/rentals/collections/${soon.body.id}/cheque-cashed/undo`).send({ reason: 'otra vez' })).status).toBe(409);
+    });
+
+    test('cash and undo an exact child cheque inside a multi-cheque group', async () => {
+      const group = await collectMonth([
+        line('locacion', 121000, { method: 'Cheque', chequeDays: 1 }),
+        line('comodato', 50000, { method: 'Cheque', chequeDays: 6 })
+      ]);
+      expect(group.status).toBe(201);
+      const [firstId, secondId] = group.body.collectionIds;
+      const [firstBefore, secondBefore] = group.body.lines.map(item => item.cheque);
+      expect(firstBefore.dueDate).not.toBe(secondBefore.dueDate);
+
+      const cashed = await f.agent.post(`/api/rentals/collections/${firstId}/cheque-cashed`).send({});
+      expect(cashed.status).toBe(200);
+      expect(cashed.body).toMatchObject({ id: firstId, collectionIds: [firstId] });
+      expect(f.db.findById('rentCollections', firstId, f.userId).cheque.cashedAt).toBeTruthy();
+      expect(f.db.findById('rentCollections', secondId, f.userId).cheque).toMatchObject({ cashedAt: null, dueDate: secondBefore.dueDate });
+      expect(lastLog()).toMatchObject({ entityId: firstId, undo: { type: 'rental.cheque', collectionId: firstId } });
+      expect(activityLog.isUndoable(f.db, f.userId, lastLog())).toBe(true);
+      expect(lastLog().message).toContain('ARS 121.000');
+      expect(lastLog().message).not.toContain('171.000');
+      expect((await f.agent.get('/api/alerts?type=cheque_due')).body.map(item => item.collectionId)).toEqual([secondId]);
+
+      const undone = await f.agent.post(`/api/rentals/collections/${firstId}/cheque-cashed/undo`).send({ reason: 'Rebotó' });
+      expect(undone.status).toBe(200);
+      expect(undone.body).toMatchObject({ id: firstId, collectionIds: [firstId], cashedAt: null });
+      expect(lastLog()).toMatchObject({ entityId: firstId, undo: null, message: expect.stringContaining('ARS 121.000') });
+      expect(lastLog().message).not.toContain('171.000');
+      expect(f.db.findById('rentCollections', firstId, f.userId).cheque).toMatchObject({ cashedAt: null, dueDate: firstBefore.dueDate });
+      expect(f.db.findById('rentCollections', secondId, f.userId).cheque).toMatchObject({ cashedAt: null, dueDate: secondBefore.dueDate });
+      expect((await f.agent.get('/api/alerts?type=cheque_due')).body.map(item => item.collectionId).sort()).toEqual([firstId, secondId].sort());
+    });
+
+    test('rejects cashing or undoing an ambiguous multi-cheque group id', async () => {
+      const group = await collectMonth([
+        line('locacion', 121000, { method: 'Cheque', chequeDays: 1 }),
+        line('comodato', 50000, { method: 'Cheque', chequeDays: 6 })
+      ]);
+      const [firstId, secondId] = group.body.collectionIds;
+      expect((await f.agent.post(`/api/rentals/collections/${group.body.id}/cheque-cashed`).send({})).status).toBe(409);
+      expect(f.db.findById('rentCollections', firstId, f.userId).cheque.cashedAt).toBeNull();
+      expect(f.db.findById('rentCollections', secondId, f.userId).cheque.cashedAt).toBeNull();
+
+      await f.agent.post(`/api/rentals/collections/${firstId}/cheque-cashed`).send({});
+      expect((await f.agent.post(`/api/rentals/collections/${group.body.id}/cheque-cashed/undo`).send({ reason: 'Rebotó' })).status).toBe(409);
+      expect(f.db.findById('rentCollections', firstId, f.userId).cheque.cashedAt).toBeTruthy();
+      expect(f.db.findById('rentCollections', secondId, f.userId).cheque.cashedAt).toBeNull();
+      expect(activityLog.isUndoable(f.db, f.userId, { outcome: 'success', undo: { type: 'rental.cheque', collectionId: group.body.id } })).toBe(false);
     });
 
     test('a past cheque date stays as an overdue alert', async () => {

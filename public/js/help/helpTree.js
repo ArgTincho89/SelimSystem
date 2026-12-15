@@ -1179,6 +1179,7 @@ const HelpTree = (() => {
       title: 'Registrar el cobro de un mes',
       steps: [
         'Entrá por "Avisos" > "Alquileres pendientes de cobro" > "Registrar cobro", o por "Ver alquiler" > pestaña "Períodos" > "Registrar cobro" en el mes.',
+        'Podés cobrar juntas modalidades del mismo alquiler y mes aunque venzan en días distintos. En Períodos ves la primera fecha que todavía tiene saldo. Si filtraste por modalidad, se respeta tu selección.',
         'Marcá las modalidades que te pagaron. Desde un aviso aparece marcada la modalidad de esa tarjeta. Podés marcar más o dejar otras pendientes.',
         'Por cada modalidad marcada revisá el "Importe" (precargado con el saldo), la "Clasificación", la "Fecha de cobro", el "Medio de cobro" y la "Cuenta de destino" (de la misma moneda).',
         'Opcional: adjuntá el "Comprobante de pago (opcional)".',
@@ -1290,12 +1291,12 @@ const HelpTree = (() => {
       id: 'rent-fix-undo',
       title: 'Deshacer un cobro',
       steps: [
-        'Tocá "Deshacer cobro" en el mes (Ver alquiler > "Períodos") o en la transacción de "Inicio".',
+        'Para deshacer un cobro puntual, buscá el registro en "Perfil" > "Logs" o la transacción en "Inicio". Se deshacen juntas las modalidades que registraste en ese cobro.',
         'Escribí el "Motivo" (obligatorio, hasta 500 caracteres) y confirmá.',
-        'Se eliminan juntos todos los ingresos de ese mes, sus asignaciones y comprobantes (y el gasto espejo, si había).',
+        'Se eliminan los ingresos elegidos, las asignaciones y el gasto espejo, si había. Los comprobantes vinculados solo a esos movimientos también pueden borrarse.',
         'El mes vuelve a quedar pendiente: registralo de nuevo con "Registrar cobro".'
       ],
-      tip: 'Un cobro no se edita: siempre se deshace y se vuelve a registrar. Si la cuenta estaba conciliada, revisá la conciliación.'
+      tip: 'En "Ver alquiler" > "Períodos", "Deshacer cobro" afecta a todos los cobros de ese mes, incluso si filtraste por modalidad. Si la cuenta estaba conciliada, revisá la conciliación.'
     },
     {
       id: 'rent-fix-cheque',
@@ -1601,9 +1602,10 @@ const HelpTree = (() => {
         'Desde "Avisos" > "Comprobantes pendientes de inquilinos" o desde "Obligaciones", tocá "Resolver" (o "Resolver (pagó el inquilino)").',
         'Elegí el inquilino, el "Importe pagado por el inquilino", el "Período (AAAA-MM)" y la "Fecha de resolución".',
         'Elegí comprobantes existentes o "Subir comprobantes nuevos".',
-        'Escribí las notas (obligatorias, hasta 2000 caracteres) y tocá "Registrar resolución".'
+        'Escribí las notas (obligatorias, hasta 2000 caracteres) y tocá "Registrar resolución".',
+        'Si pagó una parte, vas a ver cuánto falta. Cuando pague el resto, volvé a tocar "Resolver" en el mismo vencimiento y cargá solo el nuevo pago.'
       ],
-      tip: 'La resolución no crea movimientos ni cambia saldos: queda como constancia en el historial del bien.'
+      tip: 'Por ejemplo, si debía $1.000 y pagó $100, quedan $900 pendientes. Ningún pago del inquilino mueve dinero de tus cuentas.'
     },
     {
       id: 'obl-ten-shared',
@@ -1618,8 +1620,8 @@ const HelpTree = (() => {
       id: 'obl-ten-void',
       title: 'Anular una resolución',
       steps: [
-        'En "Obligaciones", en el vencimiento resuelto, tocá "Anular resolución" (también en el historial del bien con "Deshacer").',
-        'Escribí el motivo y confirmá. El vencimiento vuelve a figurar como pendiente.'
+        'En "Obligaciones", buscá el vencimiento. Elegí "Anular resolución" para el pago que querés corregir. Revisá la fecha y el importe.',
+        'Escribí el motivo y confirmá. Se vuelve a calcular cuánto falta. Los demás pagos se conservan.'
       ]
     },
     {
@@ -1828,7 +1830,7 @@ const HelpTree = (() => {
       id: 'al-t-tenant',
       title: 'Comprobantes pendientes de inquilinos',
       steps: [
-        'Aparece cuando la parte del inquilino de una obligación no tiene resolución.',
+        'Aparece si el inquilino todavía debe una parte o el total y el titular ya no tiene saldo pendiente.',
         'Pedile el comprobante al inquilino y tocá "Resolver" para registrarlo.',
         'También podés "Adjuntar comprobante" o "Ver obligación".'
       ]
@@ -1847,7 +1849,7 @@ const HelpTree = (() => {
       title: 'Cheques por cobrar',
       steps: [
         'Un cobro de alquiler con cheque cuya fecha de cobro llega pronto (por defecto 7 días) o ya pasó.',
-        'Cuando el cheque se acredite, tocá "Marcar como cobrado" y confirmá.',
+        'Cuando se acredite, revisá el importe y la fecha, tocá "Marcar como cobrado" y confirmá. Solo cambia ese cheque, aunque hayas recibido varios juntos.',
         'También tenés "Ver cobro" y "Ver bien".'
       ],
       tip: 'Si lo marcaste por error, deshacelo desde "Perfil" > "Logs".'
@@ -2046,7 +2048,7 @@ const HelpTree = (() => {
       steps: [
         'En "Configuración" > "Categorías", tocá el botón 🗑️ ("Eliminar") de la categoría y confirmá.'
       ],
-      tip: 'No se puede eliminar una categoría con transacciones o comisiones de transferencias asociadas: cambiá primero la categoría de esos movimientos.'
+      tip: 'Si tiene subcategorías, asignales otra categoría superior antes de eliminarla. Tampoco se puede borrar si la usan movimientos, comisiones de transferencias, proveedores, obligaciones, metas o planes de cuotas.'
     },
     {
       id: 'set-alerts',

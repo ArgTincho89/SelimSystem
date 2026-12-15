@@ -202,6 +202,36 @@ describe('Categories Routes', () => {
       expect(res.status).toBe(409);
     });
 
+    it('should reject deletion when the category still has children', async () => {
+      const parent = await agent.post('/api/categories').send({ nombre: 'Parent with child' });
+      const child = await agent.post('/api/categories').send({ nombre: 'Child', parentId: parent.body.id });
+
+      const res = await agent.delete(`/api/categories/${parent.body.id}`);
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toContain('subcategorías asociadas');
+      expect(db.findById('categories', child.body.id, userId)).not.toBeNull();
+    });
+
+    it.each([
+      ['transfer fees', 'transfers', id => ({ feeCategoryId: id, feeMinor: 100 })],
+      ['provider defaults', 'legalOwners', id => ({ roles: ['provider'], expenseCategoryId: id, expenseCategoryIds: [id] })],
+      ['obligations', 'obligations', id => ({ categoryId: id })],
+      ['obligation occurrences', 'obligationOccurrences', id => ({ obligationId: 'legacy-obligation', categoryId: id })],
+      ['obligation history', 'obligationRevisions', id => ({ obligationId: 'legacy-obligation', definition: { categoryId: id } })],
+      ['goals', 'goals', id => ({ categoryId: id })],
+      ['installment plans', 'creditCardInstallmentPlans', id => ({ categoryId: id })]
+    ])('should reject deletion when %s reference the category', async (_label, collection, buildReference) => {
+      const category = await agent.post('/api/categories').send({ nombre: `Referenced ${collection}` });
+      db.create(collection, { userId, ...buildReference(category.body.id) }, userId);
+
+      const res = await agent.delete(`/api/categories/${category.body.id}`);
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/^No se puede eliminar la categoría:/);
+      expect(db.findById('categories', category.body.id, userId)).not.toBeNull();
+    });
+
     it('should return 404 for non-existent category', async () => {
       const res = await agent.delete('/api/categories/nonexistent');
       expect(res.status).toBe(404);

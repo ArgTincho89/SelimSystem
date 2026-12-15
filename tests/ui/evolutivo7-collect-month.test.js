@@ -96,7 +96,7 @@ describe('Evolutivo 7 "Registrar cobro": partial payments, cheque and receipt', 
       { ...locacion, occurrenceId: 'o3', contractId: 'c3', modality: 'mutuo', ivaPercent: 0 }
     ];
     const ctx = setup({ parts });
-    await ctx.RentalPeriods.collectMonth('a1', 'k1', null, 'c2');
+    await ctx.RentalPeriods.collectMonth('a1', 'k1', null, { selectedContractId: 'c2' });
     const { body, options } = ctx.pushed[0];
     const boxes = body.findAll(element => element.dataset.rentSelected);
     expect(boxes.map(box => box.checked)).toEqual([false, true, false]);
@@ -107,6 +107,62 @@ describe('Evolutivo 7 "Registrar cobro": partial payments, cheque and receipt', 
     await flush();
     expect(ctx.API.rentals.collectMonth.mock.calls[0][0].lines.map(line => [line.occurrenceId, line.clasificacion])).toEqual([['o2', 'B'], ['o3', 'B']]);
     expect(ctx.ConfirmDialog.open).not.toHaveBeenCalled();
+  });
+
+  it('targets the exact occurrence from a rent alert, including an older date-based month key', async () => {
+    const [locacion] = month.parts;
+    const parts = [
+      { ...locacion, contractId: 'c1', date: '2025-01-01' },
+      { ...locacion, contractId: 'c1', occurrenceId: 'o2', date: '2025-01-10' }
+    ];
+    const ctx = setup({ parts });
+    ctx.API.rentals.months.mockResolvedValue([{ ...month, key: 'd1|2025-01', parts }]);
+    await ctx.RentalPeriods.collectMonth('a1', 'd1|2025-01-10', null, { selectedOccurrenceId: 'o2', selectedContractId: 'c1' });
+    const { body, options } = ctx.pushed[0];
+    expect(body.findAll(element => element.dataset.rentSelected).map(input => input.checked)).toEqual([false, true]);
+    options.footer.children[0].click();
+    await flush();
+    expect(ctx.API.rentals.collectMonth.mock.calls[0][0].lines).toEqual([expect.objectContaining({ occurrenceId: 'o2' })]);
+
+    await ctx.RentalPeriods.collectMonth('a1', 'd1|2025-01', null, { selectedOccurrenceId: 'obsolete', selectedContractId: 'c1' });
+    expect(ctx.pushed).toHaveLength(1);
+    expect(ctx.context.showToast).toHaveBeenCalledWith('Esa modalidad ya no tiene saldo pendiente de cobro', 'error');
+  });
+
+  it('keeps a history row scoped to its date even when other parts of the month are open', async () => {
+    const [locacion] = month.parts;
+    const ctx = setup({ parts: [
+      { ...locacion, date: '2025-01-01' },
+      { ...locacion, occurrenceId: 'o2', modality: 'mutuo', date: '2025-01-10' }
+    ] });
+    await ctx.RentalPeriods.collectMonth('a1', 'k1', null, { dueDate: '2025-01-10' });
+    const { body } = ctx.pushed[0];
+    expect(byLabel(body, 'Importe Locación')).toBeNull();
+    expect(byLabel(body, 'Importe Mutuo')).toBeTruthy();
+  });
+
+  it('only submits open occurrence IDs visible under the modality filter', async () => {
+    const [locacion] = month.parts;
+    const mutuo = { ...locacion, occurrenceId: 'o2', modality: 'mutuo', date: '2025-01-10', status: 'overdue', ivaPercent: null };
+    const ctx = setup({ parts: [{ ...locacion, date: '2025-01-01' }, mutuo] });
+    const period = { period: '2025-01', monthKey: 'k1', actions: ['collect'], obligations: [], parts: [
+      { ...locacion, actionable: true, remaining: locacion.remainingAmount },
+      { ...mutuo, actionable: true, remaining: mutuo.remainingAmount }
+    ] };
+    const options = { assetId: 'a1', reload: jest.fn() };
+    const [filtered] = ctx.RentalPeriods.applyFilters([period], { modality: 'mutuo' });
+    const actions = ctx.RentalPeriods.actionsCell(filtered, options);
+    actions.find(button => button.textContent === 'Registrar cobro').click();
+    await flush();
+    const { body, options: modalOptions } = ctx.pushed[0];
+    expect(body.textContent).toContain('Vencimiento: 10-01-2025');
+    expect(byLabel(body, 'Importe Locación')).toBeNull();
+    modalOptions.footer.children[0].click();
+    await flush();
+    expect(ctx.API.rentals.collectMonth.mock.calls[0][0].lines).toEqual([expect.objectContaining({ occurrenceId: 'o2' })]);
+
+    const [alreadyCollected] = ctx.RentalPeriods.applyFilters([{ ...period, parts: [{ ...period.parts[0], remaining: 0 }, period.parts[1]] }], { modality: 'locacion' });
+    expect(ctx.RentalPeriods.actionsCell(alreadyCollected, options).find(button => button.textContent === 'Registrar cobro')).toBeNull();
   });
 
   it('"Cheque" shows the required "Días" field and sends them', async () => {

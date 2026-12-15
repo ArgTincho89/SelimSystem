@@ -148,14 +148,16 @@ function build(db, userId, today, filters) {
           }, holders);
         }
       }
-      // The tenant portion is only chased once the owner portion is settled; a resolution closes it.
-      if (withinLead(occurrence.date, tenantLead) && occurrence.tenantDueAmount !== undefined && !occurrence.resolution && occurrence.remainingAmount === 0) {
+      // Keep the tenant notice until all active receipts cover their portion.
+      if (withinLead(occurrence.date, tenantLead) && occurrence.tenantRemainingAmount > 0 && occurrence.remainingAmount === 0) {
         const tenantName = ownerName(tenantId) || 'El inquilino';
         const who = tenantId ? `El inquilino ${tenantName}` : 'El inquilino';
         push({
           ...common(occurrence), reminderLeadDays: tenantLead, id: `tenant:${obligation.id}:${occurrence.date}`, type: 'tenant_obligation_pending', date: occurrence.date,
           status: overdue ? 'overdue' : 'pending', tenantEntityId: tenantId, amount: occurrence.tenantRemainingAmount,
-          message: `${who} debe enviar el comprobante de pago de ${occurrence.title}${where}. ${overdue ? 'Venció' : 'Vence'} el ${formatDisplayDate(occurrence.date)}.`
+          message: occurrence.tenantPaidMinor > 0
+            ? `Se registró un pago parcial del inquilino por ${occurrence.title}${where}. Pendiente: ${money(occurrence.tenantRemainingAmount, occurrence.currencyCode)}. ${overdue ? 'Venció' : 'Vence'} el ${formatDisplayDate(occurrence.date)}.`
+            : `${who} debe enviar el comprobante de pago de ${occurrence.title}${where}. ${overdue ? 'Venció' : 'Vence'} el ${formatDisplayDate(occurrence.date)}.`
         }, holders);
       }
     });

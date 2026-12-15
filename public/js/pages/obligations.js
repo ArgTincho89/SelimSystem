@@ -151,7 +151,8 @@ const ObligationsPage = {
     const byDate = list => [...list].sort((a, b) => a.date.localeCompare(b.date));
     const statuses = this.STATUS_OCCURRENCE_STATUSES[status];
     if (statuses) {
-      const matching = byDate((occurrences || []).filter(occurrence => statuses.includes(occurrence.status)));
+      const matching = byDate((occurrences || []).filter(occurrence => statuses.includes(occurrence.status)
+        || (status === 'partial' && occurrence.status === 'overdue' && occurrence.tenantPaidMinor > 0 && occurrence.tenantRemainingAmount > 0)));
       if (status !== 'pending') return matching;
       const next = matching.find(occurrence => occurrence.date >= today) || matching[0];
       return next ? [next] : [];
@@ -165,7 +166,7 @@ const ObligationsPage = {
 
   // The occurrence a card-level "Registrar pago" pays: the oldest unpaid one shown.
   oldestPayable(shown) {
-    return [...shown].sort((a, b) => a.date.localeCompare(b.date)).find(occurrence => !this.isPaidOccurrence(occurrence)) || null;
+    return [...shown].sort((a, b) => a.date.localeCompare(b.date)).find(occurrence => !this.isPaidOccurrence(occurrence) && occurrence.remainingAmount !== 0) || null;
   },
 
   isPaidOccurrence(occurrence) {
@@ -197,14 +198,15 @@ const ObligationsPage = {
     if (occurrences.length) {
       const table = create('div', { style: { display: 'grid', gap: '6px' } });
       occurrences.forEach(occurrence => {
+        const money = amount => formatearMonedaConCodigo(amount, occurrence.currencyCode);
         const portions = occurrence.tenantDueAmount !== undefined
-          ? ` · Propietario ${occurrence.ownerDueAmount} (pendiente ${occurrence.remainingAmount}) · Inquilino ${occurrence.tenantDueAmount} (${occurrence.resolution ? 'resuelto' : 'pendiente'})`
-          : '';
+          ? `${occurrence.ownerDueAmount > 0 ? `Propietario: pagado ${money(occurrence.totalPaid)}, pendiente ${money(occurrence.remainingAmount)} · ` : ''}Inquilino: pagado ${money(occurrence.tenantPaidAmount)}, pendiente ${money(occurrence.tenantRemainingAmount)}`
+          : `Pagado ${occurrence.totalPaid}/${occurrence.actualDueAmount} ${occurrence.currencyCode}`;
         const badge = dueBadge(occurrence);
         const label = create('span', {}, [
           create('span', { textContent: `${formatDate(occurrence.date)} · ` }),
           create('span', { className: badge.className, textContent: badge.label }),
-          create('span', { textContent: ` · Pagado ${occurrence.totalPaid}/${occurrence.actualDueAmount} ${occurrence.currencyCode}${portions}` })
+          create('span', { textContent: ` · ${portions}` })
         ]);
         const row = create('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' } }, [label]);
         const actions = create('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } });
@@ -215,10 +217,10 @@ const ObligationsPage = {
           if (!tenantOnly && (!hasTenantPortion || occurrence.remainingAmount > 0)) actions.append(create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Registrar pago', onClick: () => this.pay(item, occurrence) }));
           if (!occurrence.resolution) actions.append(create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Cancelar', onClick: () => this.runAction(() => API.obligations.cancelOccurrence(item.id, occurrence.id)) }));
         }
-        if (hasTenantPortion && !occurrence.resolution && occurrence.status !== 'cancelled') {
+        if (occurrence.tenantRemainingAmount > 0 && occurrence.status !== 'cancelled') {
           actions.append(create('button', { className: 'btn btn-secondary btn-sm', textContent: tenantOnly ? 'Resolver' : 'Resolver (pagó el inquilino)', onClick: () => this.showResolveModal(item, occurrence) }));
         }
-        if (!tenantOnly && !occurrence.resolution) (occurrence.paymentIds || []).forEach((paymentId, index, all) => actions.append(create('button', {
+        if (!tenantOnly) (occurrence.paymentIds || []).forEach((paymentId, index, all) => actions.append(create('button', {
           className: 'btn btn-ghost btn-sm', textContent: all.length > 1 ? `Revertir pago ${index + 1}` : 'Revertir pago', 'aria-label': `Revertir pago de ${formatDate(occurrence.date)}`, dataset: { revertPayment: paymentId },
           onClick: () => this.revertPayment({ obligationId: item.id, occurrenceId: occurrence.id, transactionId: paymentId }, () => this.refresh())
         })));
@@ -226,9 +228,10 @@ const ObligationsPage = {
           actions.append(create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Adjuntar comprobante', onClick: () => this.attachReceiptTo(occurrence) }));
           actions.append(create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Comprobantes', 'aria-label': `Ver comprobantes de ${formatDate(occurrence.date)}`, dataset: { occurrenceReceipts: occurrence.id }, onClick: () => this.showReceipts(occurrence) }));
         }
-        if (occurrence.resolution) {
-          actions.append(create('button', { className: 'btn btn-ghost btn-sm', textContent: 'Anular resolución', onClick: () => this.voidResolution(item, occurrence) }));
-        }
+        (occurrence.resolutions || []).forEach((receipt, index, all) => {
+          const label = all.length === 1 ? 'Anular resolución' : `Anular resolución ${index + 1} · ${this.receiptLabel(receipt)}`;
+          actions.append(create('button', { className: 'btn btn-ghost btn-sm', textContent: label, onClick: () => this.voidResolution(item, occurrence, receipt) }));
+        });
         row.appendChild(actions);
         table.appendChild(row);
       });
@@ -460,8 +463,10 @@ const ObligationsPage = {
     const tenant = this.select(tenants.map(owner => [owner.id, owner.name]), tenants[0].id);
     this.fieldWrap(form, 'Inquilino', tenant);
     const period = this.field(form, 'Período (AAAA-MM)', { type: 'month', required: true, value: occurrence.date.slice(0, 7) });
-    const amount = this.moneyField(form, 'Importe pagado por el inquilino', { currency: occurrence.currencyCode, value: occurrence.tenantDueAmount });
-    const resolvedAt = this.field(form, 'Fecha de resolución', { type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
+    const remaining = occurrence.tenantRemainingAmount;
+    const amount = this.moneyField(form, 'Importe pagado por el inquilino', { currency: occurrence.currencyCode, value: remaining });
+    form.appendChild(create('small', { textContent: `Saldo pendiente del inquilino: ${formatearMonedaConCodigo(remaining, occurrence.currencyCode)}. Si pagó menos, registrá solo esa parte. Podés completar el resto después.` }));
+    const resolvedAt = this.field(form, 'Fecha de resolución', { type: 'date', required: true, value: getToday() });
     const existingDocuments = create('div', { style: { display: 'grid', gap: '4px' } });
     this.fieldWrap(form, 'Comprobantes existentes de esta ocurrencia', existingDocuments);
     try {
@@ -480,33 +485,42 @@ const ObligationsPage = {
     const notes = this.field(form, 'Notas', { multiline: true, required: true });
     notes.maxLength = 2000;
     form.appendChild(create('p', { className: 'text-muted', textContent: 'No crea ningún movimiento: no afecta saldos, KPIs ni gastos del propietario.' }));
-    form.appendChild(create('button', { className: 'btn btn-primary', type: 'submit', textContent: 'Registrar resolución' }));
+    const submit = create('button', { className: 'btn btn-primary', type: 'submit', textContent: 'Registrar resolución' });
+    form.appendChild(submit);
     on(form, 'submit', async event => {
       event.preventDefault();
-      if (!this.validNotes(notes)) return;
+      if (submit.disabled || !this.validNotes(notes)) return;
       if (!this.validMoney(amount)) return;
       const invalidFile = [...(files.files || [])].map(file => DocumentViewer.fileError(file)).find(Boolean);
       if (invalidFile) { alert(invalidFile); return; }
+      submit.disabled = true;
       try {
         const documentIds = [...existingDocuments.querySelectorAll('input:checked')].map(input => input.value);
         for (const file of [...(files.files || [])]) {
           const uploaded = await API.documents.uploadTargets({ occurrenceId: occurrence.id, tenantEntityId: tenant.value }, file);
           documentIds.push(uploaded.id);
         }
-        await API.obligations.createResolution(obligation.id, occurrence.id, {
+        const result = await API.obligations.createResolution(obligation.id, occurrence.id, {
+          expectedRemainingAmount: remaining,
           tenantEntityId: tenant.value, period: period.value, amount: MoneyInput.value(amount), resolvedAt: resolvedAt.value, documentIds, notes: notes.value.trim()
         });
         Modal.hide();
+        const balance = result.occurrence.tenantRemainingAmount;
+        showToast(balance > 0 ? `Pago parcial. Al inquilino le quedan ${formatearMonedaConCodigo(balance, occurrence.currencyCode)} pendientes.` : 'El inquilino completó su pago.');
         await onDone();
-      } catch (error) { alert(error.message); }
+      } catch (error) { submit.disabled = false; alert(error.message); }
     });
     Modal.push('Resolver obligación pagada por el inquilino', form);
   },
 
-  async voidResolution(obligation, occurrence) {
+  receiptLabel(receipt) {
+    return `${formatDate(receipt.resolvedAt)} · ${formatearMonedaConCodigo(ledgerAmount(receipt.amountMinor, receipt.currencyCode), receipt.currencyCode)}`;
+  },
+
+  async voidResolution(obligation, occurrence, receipt) {
     await UndoDialog.open({
-      type: 'obligation.resolution', obligationId: obligation.id, occurrenceId: occurrence.id, title: 'Anular resolución', confirmLabel: 'Anular resolución',
-      message: 'Vas a anular la resolución. La obligación volverá a figurar como pendiente.'
+      type: 'obligation.resolution', obligationId: obligation.id, occurrenceId: occurrence.id, resolutionId: receipt.id, title: 'Anular resolución', confirmLabel: 'Anular resolución',
+      message: `Vas a anular solo este pago del inquilino de ${obligation.title}: ${this.receiptLabel(receipt)}. ${receipt.notes || ''}`
     }, { onDone: () => this.refresh() });
   },
 
@@ -596,7 +610,7 @@ const ObligationsPage = {
     });
     accountSelect.value = context.suggestedAccountId || '';
     this.fieldWrap(form, 'Cuenta', accountSelect);
-    const date = this.field(form, 'Fecha de pago', { type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
+    const date = this.field(form, 'Fecha de pago', { type: 'date', required: true, value: getToday() });
     const category = this.select([['', 'Seleccionar categoría'], ...this.categories.map(item => [item.id, item.nombre])], context.categoryId || obligation.categoryId || '');
     category.required = true;
     this.fieldWrap(form, 'Categoría', category);

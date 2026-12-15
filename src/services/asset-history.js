@@ -83,14 +83,14 @@ function noteView(note) {
   return { id: note.id, date: note.date, title: note.title || '', content: note.content, author: note.author || '' };
 }
 
-function obligationState(item, responsibilityType, hasResolution) {
+function obligationState(item, responsibilityType) {
   if (item.status === 'cancelled') return 'cancelled';
   if (item.status === 'resolved') return 'resolved';
+  if (item.status === 'paid') return 'paid';
+  if (item.tenantPaidMinor > 0 || item.status === 'partial') return 'partial';
   if (responsibilityType === 'tenant') {
-    if (hasResolution) return 'resolved';
     return item.dueState === 'overdue' || item.status === 'overdue' ? 'overdue' : 'pending';
   }
-  if (item.status === 'paid' || (item.status === 'resolved')) return 'paid';
   if (item.totalPaid > 0 && item.remainingAmount > 0) return 'partial';
   return item.status === 'overdue' ? 'overdue' : 'pending';
 }
@@ -114,15 +114,18 @@ function buildObligationRows(ctx, obligation, range) {
     const base = economicOverview.obligationRow(db, userId, obligation, item, documents);
     const responsibilityType = base.responsibilityType;
     const tenantSide = responsibilityType === 'tenant';
-    const resolution = item.resolution || null;
-    const state = obligationState(item, responsibilityType, Boolean(resolution));
+    const state = obligationState(item, responsibilityType);
     const currency = item.currencyCode;
+    const resolutions = (item.resolutions || []).map(receipt => ({
+      id: receipt.id, tenantEntityId: receipt.tenantEntityId, resolvedAt: receipt.resolvedAt, amount: majorOf(receipt.amountMinor, currency),
+      notes: receipt.notes || '', documentIds: receipt.documentIds || []
+    }));
     const expected = Number(item.actualDueAmount);
     let executed = Number(item.totalPaid || 0);
     let balance = Number(item.remainingAmount || 0);
-    if (tenantSide) {
-      executed = resolution ? majorOf(resolution.amountMinor, currency) : 0;
-      balance = Number(item.tenantRemainingAmount ?? Math.max(0, expected - executed));
+    if (item.tenantDueAmount !== undefined) {
+      executed = majorOf(base.actualMinor + item.tenantPaidMinor, currency);
+      balance = majorOf(Math.max(0, base.estimatedMinor - base.actualMinor - item.tenantPaidMinor), currency);
     }
     if (state === 'cancelled') balance = 0;
     const payments = base.payments.map(payment => {
@@ -142,9 +145,9 @@ function buildObligationRows(ctx, obligation, range) {
       .map(entry => ({ id: entry.id, resolvedAt: entry.resolvedAt, voidedAt: entry.voidedAt || null, voidReason: entry.voidReason || '' }));
     const actions = [];
     if (state !== 'cancelled') {
-      if (!tenantSide && responsibilityType !== 'none' && balance > 0) actions.push('pay');
-      if (tenantSide && !resolution) actions.push('resolve');
-      if (tenantSide && resolution) actions.push('unresolve');
+      if (!tenantSide && responsibilityType !== 'none' && item.remainingAmount > 0) actions.push('pay');
+      if (item.tenantRemainingAmount > 0) actions.push('resolve');
+      if (resolutions.length) actions.push('unresolve');
       if (!tenantSide && payments.some(payment => payment.revertible)) actions.push('revert');
     }
     return {
@@ -155,7 +158,7 @@ function buildObligationRows(ctx, obligation, range) {
       obligationType: obligation.type || 'other', obligationTitle: obligation.title,
       payments, reversals: itemReversals, voidedResolutions, documents: base.documents.map(doc => ({ ...doc })),
       notes: notes.filter(note => (note.targetType === 'obligation' && note.targetId === obligation.id) || false).map(noteView),
-      resolution: resolution ? { id: resolution.id, resolvedAt: resolution.resolvedAt, amount: majorOf(resolution.amountMinor, currency), notes: resolution.notes || '', documentIds: resolution.documentIds || [] } : null,
+      resolutions, resolution: resolutions.at(-1) || null, tenantRemainingAmount: item.tenantRemainingAmount,
       refs: { obligationId: obligation.id, occurrenceId: item.id, assetId: obligation.assetId || null },
       actions, actionable: actions.length > 0
     };
@@ -226,7 +229,7 @@ function buildRent(ctx, contracts, range) {
         accountName: db.findById('accounts', collection.accountId, userId)?.nombre || '', paymentMethod: collection.method || '', modality: collection.modality || null
       })),
       reversals: [], documents: documents.filter(doc => transactionIds.has(doc.transactionId)).map(documentView), notes: [],
-      refs: { declarationId: month.declarationId, assetId: contract?.assetId || null, contractIds: month.parts.map(part => part.contractId), occurrenceIds: month.parts.map(part => part.occurrenceId), monthKey: month.key, collectionIds: month.collectionIds },
+      refs: { declarationId: month.declarationId, assetId: contract?.assetId || null, contractIds: month.parts.map(part => part.contractId), occurrenceIds: month.parts.map(part => part.occurrenceId), monthKey: month.monthKey, collectionIds: month.collectionIds },
       actions, actionable: actions.length > 0 && month.parts.every(part => !String(part.occurrenceId).startsWith('virtual:'))
     });
   });

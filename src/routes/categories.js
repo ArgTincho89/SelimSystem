@@ -92,11 +92,24 @@ router.delete('/:id', (req, res) => {
     return res.status(404).json({ error: 'Categoría no encontrada' });
   }
 
-  const transactions = db.findAll('transactions', userId);
-  const hasTransactions = transactions.some(t => t.categoryId === id);
-  const hasTransferFees = db.findAll('transfers', userId).some(transfer => transfer.feeCategoryId === id && transfer.feeMinor > 0);
-  if (hasTransactions || hasTransferFees) {
-    return res.status(409).json({ error: 'No se puede eliminar: tiene transacciones asociadas' });
+  const reasons = [];
+  if (db.findAll('categories', userId).some(item => item.parentId === id)) reasons.push('tiene subcategorías asociadas');
+  if (db.findAll('transactions', userId).some(item => item.categoryId === id)
+    || db.findAll('transfers', userId).some(item => item.feeCategoryId === id)) {
+    reasons.push('tiene transacciones o comisiones asociadas');
+  }
+  if (db.findAll('legalOwners', userId).some(item => item.expenseCategoryId === id || (Array.isArray(item.expenseCategoryIds) && item.expenseCategoryIds.includes(id)))) {
+    reasons.push('está asignada a uno o más proveedores');
+  }
+  const obligations = new Set();
+  db.findAll('obligations', userId).filter(item => item.categoryId === id).forEach(item => obligations.add(item.id));
+  db.findAll('obligationOccurrences', userId).filter(item => item.categoryId === id).forEach(item => obligations.add(item.obligationId));
+  db.findAll('obligationRevisions', userId).filter(item => item.definition?.categoryId === id).forEach(item => obligations.add(item.obligationId));
+  if (obligations.size) reasons.push('está usada por una o más obligaciones');
+  if (db.findAll('goals', userId).some(item => item.categoryId === id)) reasons.push('está usada por una o más metas');
+  if (db.findAll('creditCardInstallmentPlans', userId).some(item => item.categoryId === id)) reasons.push('está usada por uno o más planes de cuotas');
+  if (reasons.length) {
+    return res.status(409).json({ error: `No se puede eliminar la categoría: ${reasons.join('; ')}` });
   }
 
   db.remove('categories', id, userId);

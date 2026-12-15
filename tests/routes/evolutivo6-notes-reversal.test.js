@@ -30,7 +30,7 @@ describe('Evolutivo 6 mandatory notes and reasoned reversals (obligations)', () 
   const base = (obligation, occurrence) => `/api/obligations/${obligation.id}/occurrences/${occurrence.id}`;
   const pay = (obligation, occurrence, body = {}) => { counter += 1; return agent.post(`${base(obligation, occurrence)}/payments`).send({ amount: 1000, idempotencyKey: `e6-notes-key-${counter}`, ...body }); };
   const resolve = (obligation, occurrence, body = {}) => agent.post(`${base(obligation, occurrence)}/resolution`).send({ tenantEntityId: tenantId, period: month, amount: 1000, ...body });
-  const voidResolution = (obligation, occurrence, body) => agent.delete(`${base(obligation, occurrence)}/resolution`).send(body);
+  const voidResolution = (obligation, occurrence, resolution, body) => agent.delete(`${base(obligation, occurrence)}/resolution`).send({ resolutionId: resolution.id, ...body });
   const revert = (obligation, occurrence, transaction, body) => agent.post(`${base(obligation, occurrence)}/payments/${transaction.id}/revert`).send(body);
 
   beforeAll(async () => {
@@ -93,12 +93,12 @@ describe('Evolutivo 6 mandatory notes and reasoned reversals (obligations)', () 
       const { obligation, occurrence } = await create({ responsibilityType: 'tenant' });
       const resolution = (await resolve(obligation, occurrence, { notes: 'pagó en efectivo' })).body.resolution;
       for (const body of [undefined, {}, { reason: '   ' }, { reason: 'x'.repeat(501) }, { reason: 5 }]) {
-        const rejected = await voidResolution(obligation, occurrence, body);
+        const rejected = await voidResolution(obligation, occurrence, resolution, body);
         expect(rejected.status).toBe(400);
         expect(rejected.body.error).toBe(REASON_ERROR);
       }
       expect(db.findById('obligationResolutions', resolution.id, userId).status).toBe('active');
-      const ok = await voidResolution(obligation, occurrence, { reason: '  Se cargó por error ' });
+      const ok = await voidResolution(obligation, occurrence, resolution, { reason: '  Se cargó por error ' });
       expect(ok.status).toBe(200);
       expect(db.findById('obligationResolutions', resolution.id, userId)).toMatchObject({ status: 'voided', voidReason: 'Se cargó por error' });
       expect((await agent.get(`/api/obligations/${obligation.id}`)).body.occurrences[0].resolution).toBeFalsy();
@@ -106,23 +106,23 @@ describe('Evolutivo 6 mandatory notes and reasoned reversals (obligations)', () 
 
     it('answers 404 when there is no active resolution (replay)', async () => {
       const { obligation, occurrence } = await create({ responsibilityType: 'tenant' });
-      await resolve(obligation, occurrence, { notes: 'ok' });
-      expect((await voidResolution(obligation, occurrence, { reason: 'uno' })).status).toBe(200);
-      expect((await voidResolution(obligation, occurrence, { reason: 'dos' })).status).toBe(404);
+      const resolution = (await resolve(obligation, occurrence, { notes: 'ok' })).body.resolution;
+      expect((await voidResolution(obligation, occurrence, resolution, { reason: 'uno' })).status).toBe(200);
+      expect((await voidResolution(obligation, occurrence, resolution, { reason: 'dos' })).status).toBe(404);
     });
 
     it('writes the reason into the log entry', async () => {
       const { obligation, occurrence } = await create({ responsibilityType: 'tenant' });
-      await resolve(obligation, occurrence, { notes: 'ok' });
-      await voidResolution(obligation, occurrence, { reason: 'Motivo del log' });
+      const resolution = (await resolve(obligation, occurrence, { notes: 'ok' })).body.resolution;
+      await voidResolution(obligation, occurrence, resolution, { reason: 'Motivo del log' });
       const last = db.findAll('activityLogs', userId).filter(item => item.method === 'DELETE').pop();
       expect(last.message).toContain('motivo: Motivo del log');
     });
 
     it('exposes the void reason in the asset history', async () => {
       const { obligation, occurrence } = await create({ responsibilityType: 'tenant', title: 'Historial anulado' });
-      await resolve(obligation, occurrence, { notes: 'ok' });
-      await voidResolution(obligation, occurrence, { reason: 'Visible en historial' });
+      const resolution = (await resolve(obligation, occurrence, { notes: 'ok' })).body.resolution;
+      await voidResolution(obligation, occurrence, resolution, { reason: 'Visible en historial' });
       const history = await agent.get(`/api/assets/${assetId}/history`);
       expect(history.status).toBe(200);
       const row = history.body.rows.find(item => item.refs.occurrenceId === occurrence.id);

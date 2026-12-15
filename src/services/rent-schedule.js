@@ -38,7 +38,7 @@ function rentItems(db, userId, asset, period, today) {
     const bucket = open.length && month.status !== 'collected' ? bucketOf(month.date, period, today) : null;
     if (!bucket) return [];
     return [{
-      bucket, kind: 'rent', id: `rent:${month.key}`, monthKey: month.key, declarationId: month.declarationId, date: month.date, period: month.period,
+      bucket, kind: 'rent', id: `rent:${month.key}`, monthKey: month.monthKey, declarationId: month.declarationId, date: month.date, period: month.period,
       status: month.date < today ? 'overdue' : month.status, title: 'Alquiler',
       parts: open.map(part => ({ occurrenceId: part.occurrenceId, modality: part.modality, currencyCode: part.currencyCode, rentAmount: part.rentAmount, remainingAmount: part.remainingAmount, ivaPercent: part.ivaPercent })),
       totals: month.totals.filter(row => row.remainingMinor > 0).map(row => ({ currencyCode: row.currencyCode, remainingAmount: row.remainingAmount }))

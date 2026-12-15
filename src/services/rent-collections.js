@@ -77,6 +77,7 @@ function validateLine(db, userId, line, today) {
   if (allocation.error) return fail(allocation.error);
   const occurrence = db.findById('rentOccurrences', line.occurrenceId, userId);
   const contract = db.findById('rentalContracts', occurrence.contractId, userId);
+  if (!contract) return fail('No se encontró el contrato del período');
   const classified = { ...allocation.allocations[0], ...(line.clasificacion ? { clasificacion: line.clasificacion } : {}) };
   const { clasificacion, ivaPercent } = rentals.classifyCollection(db, userId, [classified], amountMinor, null);
   const ivaApplies = ivaPercent !== null && clasificacion === 'A';
@@ -89,7 +90,8 @@ function validateLine(db, userId, line, today) {
   if (mirror.error) return mirror;
   return { value: {
     account, amountMinor, date, postingDate, cheque, paymentMethod, method, clasificacion, ivaPercent, ivaApplies, mirror: mirror.value,
-    allocation: allocation.allocations[0], modality: occurrence.modality || (contract ? rentals.modalityOf(contract) : null), assetId: contract?.assetId || null
+    allocation: allocation.allocations[0], modality: occurrence.modality || rentals.modalityOf(contract),
+    assetId: contract.assetId, monthKey: rentals.collectionMonthKey(contract, occurrence.date)
   } };
 }
 
@@ -108,7 +110,6 @@ function createMonthCollection(db, userId, input = {}) {
     return { value: { ...collectionDetail(db, userId, prior.id), replayed: true } };
   }
   if (new Set(lines.map(line => line && line.occurrenceId)).size !== lines.length) return fail('Una modalidad está repetida en el cobro');
-  ledger.ensureSetup(db, userId);
   const today = ledger.localDateForUser(db, userId);
   const planned = [];
   for (const line of lines) {
@@ -117,6 +118,9 @@ function createMonthCollection(db, userId, input = {}) {
     planned.push(checked.value);
   }
   if (new Set(planned.map(line => line.assetId)).size !== 1) return fail('Las modalidades deben pertenecer al mismo alquiler');
+  if (new Set(planned.map(line => line.monthKey)).size !== 1) return fail('Las modalidades deben pertenecer al mismo alquiler y mes');
+  if (new Set(planned.map(line => line.modality)).size !== lines.length) return fail('Una modalidad está repetida en el cobro');
+  ledger.ensureSetup(db, userId);
   const groupId = uuidv4();
   const written = atomically(db, userId, () => {
     const collectionIds = [];
@@ -183,16 +187,29 @@ function pendingAfter(db, userId, detail) {
 
 /** "Cobrado" for a cheque collection (`cashed` = true) or back to pending (`cashed` = false). */
 function setChequeCashed(db, userId, id, cashed) {
-  const resolved = resolve(db, userId, id);
-  if (!resolved) return fail('Cobro no encontrado', 404);
-  const collections = resolved.collections.filter(item => item.cheque && !item.reversedAt);
-  if (!collections.length) return fail('Ese cobro no tiene un cheque pendiente', 409);
-  const pending = collections.filter(item => (cashed ? !item.cheque.cashedAt : Boolean(item.cheque.cashedAt)));
-  if (!pending.length) return fail(cashed ? 'El cheque ya figura como cobrado' : 'El cheque no figura como cobrado', 409);
+  const group = db.findById(GROUPS, id, userId);
+  let collection;
+  if (group) {
+    const cheques = group.collectionIds
+      .map(collectionId => db.findById('rentCollections', collectionId, userId))
+      .filter(item => item && item.cheque);
+    if (cheques.length > 1) return fail('Indicá el cobro del cheque que querés modificar', 409);
+    if (!cheques.length) return fail('Ese cobro no tiene un cheque pendiente', 409);
+    [collection] = cheques;
+  } else {
+    const transaction = db.findById('transactions', id, userId);
+    collection = db.findById('rentCollections', id, userId)
+      || (transaction?.rentCollectionId ? db.findById('rentCollections', transaction.rentCollectionId, userId) : null);
+    if (!collection) return fail('Cobro no encontrado', 404);
+  }
+  if (!collection.cheque || collection.reversedAt) return fail('Ese cobro no tiene un cheque pendiente', 409);
+  if (cashed ? collection.cheque.cashedAt : !collection.cheque.cashedAt) {
+    return fail(cashed ? 'El cheque ya figura como cobrado' : 'El cheque no figura como cobrado', 409);
+  }
   const cashedAt = cashed ? new Date().toISOString() : null;
-  pending.forEach(item => db.update('rentCollections', item.id, { cheque: { ...item.cheque, cashedAt } }, userId));
-  const updated = pending.map(item => db.findById('rentCollections', item.id, userId));
-  return { value: { id: resolved.group ? resolved.group.id : updated[0].id, collectionIds: updated.map(item => item.id), cashedAt, collections: updated } };
+  db.update('rentCollections', collection.id, { cheque: { ...collection.cheque, cashedAt } }, userId);
+  const updated = db.findById('rentCollections', collection.id, userId);
+  return { value: { id: updated.id, collectionIds: [updated.id], cashedAt, collections: [updated] } };
 }
 
 /**

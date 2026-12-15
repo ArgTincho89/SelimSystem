@@ -150,6 +150,9 @@ const STATUS_LABELS = {
 // (paid | cancelled | overdue | due-soon | pending); anything else reads as "Pendiente".
 function dueBadge(occurrence) {
   const state = occurrence && occurrence.dueState;
+  if (occurrence?.tenantPaidMinor > 0 && occurrence.tenantRemainingAmount > 0) {
+    return state === 'overdue' ? { label: 'Pago parcial · Vencido', className: 'due-overdue' } : { label: 'Pago parcial', className: 'due-soon' };
+  }
   if (state === 'paid') return { label: 'Pagado', className: 'badge-resolved' };
   if (state === 'cancelled') return { label: 'Cancelado', className: 'due-cancelled' };
   if (state === 'overdue') return { label: 'Vencido', className: 'due-overdue' };

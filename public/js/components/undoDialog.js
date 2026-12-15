@@ -3,7 +3,7 @@
 // the logs, the obligations screen and the rental periods.
 //
 //   UndoDialog.open({ type: 'obligation.payment', obligationId, occurrenceId, transactionId }, { onDone })
-//   UndoDialog.open({ type: 'obligation.resolution', obligationId, occurrenceId }, { onDone })
+//   UndoDialog.open({ type: 'obligation.resolution', obligationId, occurrenceId, resolutionId }, { onDone })
 //   UndoDialog.open({ type: 'rental.collection', collectionId }, { onDone })        // or collectionIds: [...]
 //   UndoDialog.open({ type: 'rental.cheque', collectionId }, { onDone })            // a cheque marked as cashed
 //   UndoDialog.open({ type: 'transaction.confirmation', transactionId }, { onDone }) // a confirmed cheque installment
@@ -31,7 +31,7 @@ const UndoDialog = {
   // Sends the undo to the endpoint of the descriptor type.
   async request(descriptor, reason) {
     if (descriptor.type === 'obligation.payment') return API.obligations.revertPayment(descriptor.obligationId, descriptor.occurrenceId, descriptor.transactionId, { reason });
-    if (descriptor.type === 'obligation.resolution') return API.obligations.voidResolution(descriptor.obligationId, descriptor.occurrenceId, { reason });
+    if (descriptor.type === 'obligation.resolution') return API.obligations.voidResolution(descriptor.obligationId, descriptor.occurrenceId, { reason, resolutionId: descriptor.resolutionId });
     if (descriptor.type === 'rental.cheque') return API.rentals.undoChequeCashed(descriptor.collectionId, { reason });
     if (descriptor.type === 'transaction.confirmation') return API.transactions.unconfirm(descriptor.transactionId, { reason });
     if (descriptor.type === 'rental.collection') {
