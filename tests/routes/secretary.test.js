@@ -63,11 +63,53 @@ describe('Secretario virtual', () => {
     expect(url).toBe('https://api.openai.com/v1/responses');
     expect(settings.headers.Authorization).toBe('Bearer synthetic-provider-key');
     expect(JSON.parse(settings.body)).toMatchObject({
-      input: chat.messages, store: false, tools: [
-        { name: 'draft_immovable', strict: true }, { name: 'draft_monthly_rents', strict: true }, { name: 'draft_secretary_undo', strict: true }
-      ]
+      input: chat.messages, store: false, tools: [{ name: 'find_app_procedure', strict: true }]
     });
     expect(settings.body).not.toMatch(/Override|untrusted|allowed@example/);
+  });
+
+  it('blocks a repeated property draft when the latest request declares a rental for the newly created property', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'completed', output: [{
+      type: 'function_call', name: 'draft_immovable', arguments: JSON.stringify({ name: 'Casa Barrio Jardín' })
+    }] })));
+    const response = await allowed.post('/api/secretary/chat').send({
+      context: { hasRecentProperty: true, recordId: 'keep-local' },
+      messages: [
+        { role: 'user', content: 'Necesito que des de alta un inmueble llamado Casa Barrio Jardín.' },
+        { role: 'assistant', content: 'Estoy preparando el alta.' },
+        { role: 'user', content: 'Quiero declarar un alquiler para la casa Barrio Jardín que acabamos de crear con locación y comodato.' }
+      ]
+    });
+    expect(response.body).toEqual({ text: '', declarationDraft: { assetName: null } });
+    const settings = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(settings.instructions).toContain('Recent saved property available locally: yes');
+    expect(JSON.stringify(settings)).not.toContain('keep-local');
+    expect(app.locals.db.findAll('assets', userId)).toHaveLength(0);
+  });
+
+  it('returns verified instructions for a procedure without an executable draft', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'completed', output: [{
+      type: 'function_call', name: 'find_app_procedure', arguments: JSON.stringify({ id: 'set-p-provider' })
+    }] })));
+    const response = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: 'Quiero agregar un proveedor.' }] });
+    expect(response.body.text).toContain('Categorías de gasto');
+    expect(response.body.draft).toBeUndefined();
+    expect(app.locals.db.findAll('legalOwners', userId)).toHaveLength(0);
+  });
+
+  it('offers a registered guided action with a short candidate list and leaves execution to the app', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'completed', output: [{
+      type: 'function_call', name: 'find_app_procedure', arguments: JSON.stringify({ id: 'guided:entity.provider', recordName: null,
+        facts: [{ key: 'business', value: 'empresa de prueba' }, { key: 'phone', value: '11111111' }] })
+    }] })));
+    const response = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: 'Agregá un proveedor llamado Empresa de prueba.' }] });
+    expect(response.body).toEqual({ text: '', guidedDraft: { id: 'entity.provider', recordName: null, facts: { business: 'Empresa de prueba' } } });
+    const tools = JSON.parse(fetchMock.mock.calls[0][1].body).tools;
+    const ids = tools.find(tool => tool.name === 'find_app_procedure').parameters.properties.id.enum;
+    expect(ids).toContain('guided:entity.provider');
+    expect(ids).not.toContain('pr-delete');
+    expect(ids.length).toBeLessThanOrEqual(13);
+    expect(app.locals.db.findAll('legalOwners', userId)).toHaveLength(0);
   });
 
   it('preserves the exact title in a model draft without creating a record', async () => {
@@ -96,7 +138,7 @@ describe('Secretario virtual', () => {
     expect((await ask('Registrá todos los alquileres del mes que me pagaron')).body.rentDraft)
       .toEqual({ dateToday: false, method: null });
     mockRent();
-    expect((await ask('Hoy me pagaron todos los alquileres del mes por transferencia, registralos')).body.rentDraft)
+    expect((await ask('Cargá todos los cobros de alquiler de este mes que recibí hoy por transferencia')).body.rentDraft)
       .toEqual({ dateToday: true, method: 'Transferencia' });
     expect(app.locals.db.findAll('rentCollections', userId)).toHaveLength(0);
   });
@@ -115,12 +157,12 @@ describe('Secretario virtual', () => {
   it('creates exactly once after confirmation by the same session and lets Logs undo the exact asset', async () => {
     const db = app.locals.db;
     const owner = db.create('legalOwners', { name: 'Sample titleholder', roles: ['owner'] }, userId);
-    const body = { name: 'Casa de Martín', propertyKind: 'casa', ownerId: owner.id, location: 'Sample location' };
+    const body = { name: 'Casa de Martín', propertyKind: 'casa', ownerId: owner.id, location: 'Sample location', details: { coveredAreaM2: 85, notes: 'Optional sample note' } };
     expect((await denied.post('/api/assets/secretary-preview').send(body)).status).toBe(403);
     expect((await allowed.post('/api/assets/secretary-preview').send({ ...body, ownerId: '' })).status).toBe(400);
     const preview = await allowed.post('/api/assets/secretary-preview').send(body);
     expect(preview.status).toBe(200);
-    expect(preview.body.details).toEqual({ name: body.name, propertyKind: 'Casa', owner: owner.name, location: body.location });
+    expect(preview.body.details).toEqual({ name: body.name, propertyKind: 'Casa', owner: owner.name, location: body.location, extra: body.details });
     const { proposalId } = preview.body;
     expect(db.findAll('assets', userId)).toHaveLength(0);
     expect((await allowed.post('/api/assets/secretary-confirm').send({ proposalId })).status).toBe(409);
@@ -131,7 +173,7 @@ describe('Secretario virtual', () => {
     const saved = await allowed.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true, name: 'Ignored' });
     expect(saved.status).toBe(201);
     const { id } = saved.body;
-    expect(db.findById('assets', id, userId)).toMatchObject({ name: body.name, propertyKind: 'casa' });
+    expect(db.findById('assets', id, userId)).toMatchObject({ name: body.name, propertyKind: 'casa', ...body.details });
     expect(db.findAll('assetOwnerships', userId)).toContainEqual(expect.objectContaining({ assetId: id, ownerId: owner.id }));
     const replay = await allowed.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true });
     expect(replay.body).toMatchObject({ id, replayed: true });

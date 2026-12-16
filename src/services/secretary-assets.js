@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const assetKinds = require('./asset-kinds');
 const { createProposalStore } = require('./secretary-proposals');
+const propertyFields = require('../../public/js/components/secretaryAssetFields');
 
 const proposals = createProposalStore();
 
@@ -26,9 +27,10 @@ function preview(db, userId, input) {
   if (db.findAll('assets', userId).some(item => item.type === 'immovable' && assetKinds.normalize(item.name) === assetKinds.normalize(name))) {
     return { status: 409, error: 'Ya hay un inmueble con ese nombre. Revisalo en Bienes antes de crear otro.' };
   }
+  const extra = Object.fromEntries(Object.keys(propertyFields).filter(key => input.details?.[key] != null).map(key => [key, input.details[key]]));
   return {
-    details: { name, propertyKind: kind[1], owner: owner.name, location },
-    payload: { asset: { type: 'immovable', name, propertyKind: kind[0], location }, owners: [{ ownerId: owner.id }] }
+    details: { name, propertyKind: kind[1], owner: owner.name, location, ...(Object.keys(extra).length ? { extra } : {}) },
+    payload: { asset: { type: 'immovable', name, propertyKind: kind[0], location, ...extra }, owners: [{ ownerId: owner.id }] }
   };
 }
 

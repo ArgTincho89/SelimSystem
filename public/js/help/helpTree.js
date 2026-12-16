@@ -792,10 +792,10 @@ const HelpTree = (() => {
         'En "Clasificación" elegí "Inmueble" (no se puede cambiar después).',
         'Elegí el titular con "Seleccionar titular".',
         'Completá el "Título" (nombre visible, obligatorio) y el "Tipo": Departamento, Casa, Galpón, Local, Lote o uno propio.',
-        'Opcional: "Características", "Ubicación", "Superficie cubierta (m²)", "Superficie libre (m²)", "Identificación catastral", "Fecha de construcción" y "Notas".',
+        'Opcional: "Características", "Ubicación", "Superficie cubierta (m²)", "Superficie libre (m²)", "Identificación catastral", "Número de escritura", "Fecha de escritura", "Número de matrícula", "Fecha de final de obra", "Fecha de construcción" y "Notas".',
         'Tocá "Crear bien".'
       ],
-      tip: 'El alquiler no se pide al crear el bien: se declara después con "Declarar alquiler". Las obligaciones se asignan una vez guardado el bien.'
+      tip: 'El alquiler se declara después de guardar el bien. Si lo creaste con el Secretario virtual, podés pedirle que declare un alquiler para ese inmueble dentro de la misma conversación. Las obligaciones se asignan una vez guardado el bien.'
     },
     {
       id: 'as-new-mov',
@@ -1104,7 +1104,7 @@ const HelpTree = (() => {
       steps: [
         'En "Bienes" tocá "Declarar alquiler" en el inmueble (o en su "Ficha").',
         'Elegí uno o varios "Inquilino".',
-        'Marcá las modalidades: "Contrato de locación", "Comodato" y/o "Mutuo". Para cada una completá "Fecha de inicio", "Fecha de finalización", "Monto original", "Moneda", "Frecuencia de ajuste (meses)" y "Criterio de ajuste" (en locación también "IVA (%)").',
+        'Marcá las modalidades: "Contrato de locación", "Comodato" y/o "Mutuo". Para cada una completá "Fecha de inicio", "Monto original" y "Moneda". La fecha de finalización, la frecuencia y el criterio de ajuste son opcionales. El monto de locación va sin IVA y el porcentaje se indica por separado si corresponde.',
         'En "Obligaciones del bien" indicá si cada obligación está a cargo del Titular o del Inquilino.',
         'Escribí "Notas" si querés y tocá "Guardar".',
         'Se generan los meses a cobrar: vencen el mismo día del mes que la fecha de inicio.'

@@ -2,6 +2,11 @@
 
 ## [Sin publicar]
 
+## [1.27.0] - 2026-12-16
+
+- El Secretario virtual puede usar el inmueble que acabás de crear para preparar una declaración de alquiler. Pide los datos por modalidad, muestra una vista previa y espera tu confirmación antes de guardar.
+- Al dar de alta un inmueble, ofrece completar los campos opcionales. También puede abrir las operaciones guiadas de Ayuda, como alta de personas, cuentas y obligaciones, desde una solicitud escrita o dictada.
+
 ## [1.26.2] - 2026-12-15
 
 - Secretario virtual pide los datos del inmueble en el chat. Después de tu confirmación, abre el formulario, lo completa y lo guarda. Podés escribir o usar el micrófono mientras se prepara el alta.

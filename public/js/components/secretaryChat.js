@@ -10,7 +10,7 @@ const SecretaryChat = {
     if (this.session?.userId === App.user.id) { this.els.input.focus(); return; }
     this.close(false);
     HelpAssistant.minimize();
-    this.session = { userId: App.user.id, messages: [], busy: false, audio: null, undoActions: [] };
+    this.session = { userId: App.user.id, messages: [], records: [], busy: false, audio: null, undoActions: [] };
     const size = HelpAssistant.loadSize();
     const title = create('strong', { textContent: 'Secretario virtual' });
     const close = create('button', { className: 'help-icon-btn', type: 'button', 'aria-label': 'Cerrar Secretario virtual', textContent: '✕', onClick: () => this.close() });
@@ -36,7 +36,7 @@ const SecretaryChat = {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); }
     });
     document.body.appendChild(this.root);
-    this.addMessage('assistant', 'Hola. Puedo dar de alta un inmueble o registrar los cobros del mes. Antes de guardar te muestro el plan. Podés escribir o tocar el micrófono. OpenAI procesa los mensajes y el audio. Evitá incluir contraseñas o números de cuenta.');
+    this.addMessage('assistant', 'Hola. Puedo ayudarte a usar SelimSystem, dar de alta un inmueble, declarar un alquiler o registrar los cobros del mes. Antes de guardar te muestro el plan. Podés escribir o tocar el micrófono. OpenAI procesa los mensajes y el audio. Evitá incluir contraseñas o números de cuenta.');
     input.focus();
   },
 
@@ -115,9 +115,28 @@ const SecretaryChat = {
   },
 
   reportAssetSaved(session, result, details) {
+    this.rememberRecord(session, 'property', { ...details, ...result });
     this.addMessage('assistant', `Listo, creé «${result.name}» como ${details.propertyKind}. Titular: ${details.owner}. El bien quedó en Bienes sin alquiler ni movimientos registrados.`);
     this.offerUndo(session, { type: 'asset.secretary-create', assetId: result.id, details: [['Inmueble', result.name]] },
       result.name, `Deshice el alta de «${result.name}». Ya no figura en Bienes. ¿Qué necesitás hacer ahora?`);
+  },
+
+  rememberRecord(session, type, record) {
+    session.records = [...(session.records || []).filter(item => item.type !== type || item.id !== record.id), { ...record, type }].slice(-12);
+  },
+
+  recentRecord(session, type) {
+    return session.records?.findLast(item => item.type === type) || null;
+  },
+
+  modelContext(session) {
+    return {
+      active: session.declarationDraft ? 'rentalDeclaration' : session.assetDraft ? 'asset' : session.rentDraft ? 'rentCollection' : 'none',
+      hasRecentProperty: Boolean(this.recentRecord(session, 'property')),
+      recentTypes: [...new Set((session.records || []).slice(-4).map(item => item.type))],
+      declarationStep: session.declarationDraft?.step,
+      declarationModality: session.declarationDraft?.askingModality
+    };
   },
 
   offerUndo(session, descriptor, name, resultMessage) {
@@ -141,6 +160,7 @@ const SecretaryChat = {
   async finishUndo(session, action, result) {
     if (!this.current(session)) return;
     session.undoActions = session.undoActions.filter(item => item !== action);
+    session.records = (session.records || []).filter(item => item.id !== action.descriptor.assetId && item.id !== action.descriptor.collectionId);
     action.button.remove();
     if (session.undoDraft?.action === action) {
       session.undoDraft = null;
@@ -181,7 +201,7 @@ const SecretaryChat = {
       const requested = /^(?:deshace|deshacer|deshaz)(?: |$)/.test(command);
       if (!requested && !session.undoSelection) return false;
       this.addMessage('user', text);
-      if (session.assetDraft || session.rentDraft) this.addMessage('assistant', 'Primero confirmá o cancelá el plan que está abierto.');
+      if (session.assetDraft || session.rentDraft || session.declarationDraft) this.addMessage('assistant', 'Primero confirmá o cancelá el plan que está abierto.');
       else if (session.undoSelection && /^(no|cancelar|cancelalo|no lo hagas)$/.test(command)) {
         session.undoSelection = false;
         this.clearChoices(session);
@@ -250,16 +270,31 @@ const SecretaryChat = {
     const rentCommand = SecretaryRentFlow.command(session, text);
     const command = SecretaryAssetFlow.localCommand(session, text);
     const message = { role: 'user', content: text };
-    const messages = [...session.messages.slice(-12), message];
+    const messages = [...session.messages.slice(-6), message];
+    let historyReply = 'La aplicación procesó la respuesta dentro del flujo abierto. El estado actual del borrador indica qué operación sigue pendiente.';
+    let modelTurn = false;
+    let shown = false;
     session.busy = true;
     this.els.input.value = '';
     this.els.input.readOnly = true;
     this.els.status.textContent = 'Preparando la respuesta…';
     this.syncControls();
     try {
+      if (await SecretaryGuidedFlow.command(this, session, text)) {
+        if (this.current(session)) this.els.status.textContent = '';
+        return;
+      }
       if (await this.handleUndo(session, text)) {
         if (this.current(session)) this.els.status.textContent = '';
         return;
+      }
+      if (session.declarationDraft) {
+        this.addMessage('user', text);
+        shown = true;
+        if (await SecretaryDeclarationFlow.command(this, session, text)) {
+          if (this.current(session)) this.els.status.textContent = '';
+          return;
+        }
       }
       if (rentCommand) {
         this.addMessage('user', text);
@@ -290,23 +325,41 @@ const SecretaryChat = {
       }
       if (!this.current(session)) return;
       session.controller = new AbortController();
-      const { text: answer, draft, rentDraft, undoDraft } = await API.secretary.chat(messages, session.controller.signal);
+      const { text: answer, draft, rentDraft, undoDraft, declarationDraft, guidedDraft } = await API.secretary.chat(messages, session.controller.signal, this.modelContext(session));
       if (!this.current(session)) return;
-      session.messages = [...messages, { role: 'assistant', content: answer }];
-      this.addMessage('user', text);
-      this.addMessage('assistant', answer);
-      if (undoDraft) {
+      modelTurn = true;
+      historyReply = answer || historyReply;
+      if (!shown) this.addMessage('user', text);
+      if (guidedDraft) {
+        if (session.assetDraft || session.rentDraft || session.declarationDraft) {
+          this.addMessage('assistant', 'Primero revisá o cancelá el plan que está abierto.');
+          this.showPendingChoices(session);
+        } else SecretaryGuidedFlow.offer(this, session, guidedDraft, text);
+      } else if (declarationDraft) {
+        if (session.assetDraft || session.rentDraft) {
+          this.addMessage('assistant', 'Primero revisá o cancelá el plan que está abierto.');
+          this.showPendingChoices(session);
+        } else await SecretaryDeclarationFlow.apply(this, session, declarationDraft, text);
+      } else if (session.declarationDraft && (draft || rentDraft || undoDraft)) {
+        this.addMessage('assistant', 'Primero revisá o cancelá la declaración de alquiler que está abierta.');
+      } else if (undoDraft) {
+        this.addMessage('assistant', answer);
         if (session.assetDraft || session.rentDraft) {
           this.addMessage('assistant', 'Primero revisá o cancelá el plan que está abierto.');
           this.showPendingChoices(session);
         } else this.startUndo(session, undoDraft.target ? `deshacer ${undoDraft.target}` : 'deshacer');
       } else if (draft) {
+        this.addMessage('assistant', answer);
         if (session.rentDraft) await SecretaryRentFlow.cancel(this, session, false);
         await SecretaryAssetFlow.apply(this, session, draft);
       } else if (rentDraft) {
+        this.addMessage('assistant', answer);
         if (session.assetDraft) await SecretaryAssetFlow.cancel(this, session);
         await SecretaryRentFlow.start(this, session, rentDraft);
-      } else this.showPendingChoices(session);
+      } else {
+        this.addMessage('assistant', answer);
+        if (!session.declarationDraft) this.showPendingChoices(session);
+      }
       this.els.status.textContent = '';
     } catch (error) {
       if (!this.current(session)) return;
@@ -314,6 +367,7 @@ const SecretaryChat = {
       this.els.status.textContent = error.message;
     } finally {
       if (this.current(session)) {
+        if (modelTurn) session.messages = [...messages, { role: 'assistant', content: historyReply.slice(0, 2000) }];
         session.busy = false;
         this.els.input.readOnly = false;
         this.syncControls();

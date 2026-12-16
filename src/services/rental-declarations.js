@@ -490,4 +490,4 @@ function endPreview(db, userId, declaration, { contractId = null, endDate } = {}
   return { value };
 }
 
-module.exports = { view, summary, remove, contractsOf, activeDeclarationFor, backfillDeclarations, create, update, end, endModality, endPreview, findOverlap, ALREADY_ENDED };
+module.exports = { view, summary, remove, contractsOf, activeDeclarationFor, backfillDeclarations, plan, create, update, end, endModality, endPreview, findOverlap, ALREADY_ENDED };

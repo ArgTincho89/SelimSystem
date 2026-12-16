@@ -283,7 +283,7 @@ const AssetsPage = {
     items.forEach(item => {
       const row = create('div', { dataset: { obligationRow: item.id }, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '4px 0' } }, [create('span', { textContent: this.obligationLine(item) })]);
       if (['owner', 'tenant'].includes(item.responsibilityType)) {
-        const selector = this.select(hasTenant || item.responsibilityType === 'tenant' ? [['owner', 'Titular'], ['tenant', 'Inquilino']] : [['owner', 'Titular']], item.responsibilityType);
+        const selector = this.select(hasTenant || item.responsibilityType === 'tenant' ? [['owner', 'Titular'], ['tenant', 'Inquilino']] : [['owner', 'Titular']], options.responsibilities?.[item.id] || item.responsibilityType);
         selector.setAttribute('aria-label', 'A cargo de');
         selectors.set(item.id, selector);
         row.appendChild(create('label', {}, [create('span', { textContent: 'A cargo de: ' }), selector]));
@@ -427,6 +427,10 @@ const AssetsPage = {
           fields.location = this.addField(kindFields, 'Ubicación (opcional)', {});
           fields.location.maxLength = 300;
           fields.location.setAttribute('aria-label', 'Ubicación (opcional)');
+          for (const [key, value] of Object.entries(assisted.details || {})) {
+            const definition = SecretaryAssetFields[key];
+            if (definition) this.addField(kindFields, definition.label, { value: String(value) });
+          }
           return;
         }
         fields.characteristics = this.addField(kindFields, 'Características', { value: same ? asset.characteristics || '' : '', multiline: true });
@@ -534,7 +538,7 @@ const AssetsPage = {
   },
 
   async showSecretaryExecution(input) {
-    const form = this.showAssetModal(null, { secretary: true });
+    const form = this.showAssetModal(null, { secretary: input });
     const drive = AssistantDrive;
     const values = [
       ['Título', input.name], ['Tipo de inmueble', input.propertyKind],

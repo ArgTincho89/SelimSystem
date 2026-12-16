@@ -12,7 +12,9 @@ const SecretaryAssetFlow = {
     const draft = session.assetDraft || (session.assetDraft = {});
     if (change.owner) draft.ownerId = null;
     if (change.kind) draft.kindId = null;
-    Object.assign(draft, change);
+    const { details, ...fields } = change;
+    Object.assign(draft, fields);
+    if (details) draft.details = { ...draft.details, ...details };
     await this.advance(chat, session);
   },
 
@@ -72,8 +74,18 @@ const SecretaryAssetFlow = {
       return;
     }
 
+    if (!draft.optionalReviewed && !draft.sampleApplied) {
+      draft.awaiting = 'optional';
+      const labels = [!Object.hasOwn(draft, 'location') && 'Ubicación', ...Object.entries(SecretaryAssetFields)
+        .filter(([key]) => !Object.hasOwn(draft.details || {}, key)).map(([, field]) => field.label)].filter(Boolean);
+      if (labels.length) {
+        chat.addMessage('assistant', `Ya tengo los datos obligatorios. Podés agregar datos opcionales: ${labels.join(', ')}. ¿Querés agregar alguno o seguimos con el resumen?`);
+        chat.showChoices(session, [['Seguir al resumen', () => this.apply(chat, session, { optionalReviewed: true })], cancel]);
+        return;
+      }
+    }
     draft.awaiting = null;
-    const input = { name: draft.name, location: draft.location || '', propertyKind: kind.id, ownerId: owner.id };
+    const input = { name: draft.name, location: draft.location || '', propertyKind: kind.id, ownerId: owner.id, details: draft.details };
     const preview = await API.assets.previewSecretaryAsset(input);
     if (!chat.current(session)) return;
     const { details } = preview;
@@ -83,6 +95,7 @@ const SecretaryAssetFlow = {
       '1. Voy a abrir Bienes y completar Nuevo bien.',
       `   Nombre: ${details.name}\n   Tipo: ${details.propertyKind}\n   Titular: ${details.owner}`,
       details.location ? `   Ubicación: ${details.location}` : '   Ubicación: sin indicar',
+      ...Object.entries(details.extra || {}).map(([key, value]) => `   ${SecretaryAssetFields[key].label}: ${value}`),
       '2. Voy a guardar el inmueble activo, sin alquiler ni movimientos.',
       '¿Lo confirmás? Podés decir «hacelo», pedirme un cambio o cancelar.'
     ].join('\n'));
@@ -106,6 +119,7 @@ const SecretaryAssetFlow = {
     const draft = session.assetDraft;
     if (!draft) return null;
     const command = SecretaryChat.normalize(text);
+    if (draft.awaiting === 'optional' && /^(no|no,? gracias|nada mas|por ahora nada mas|sin datos opcionales|seguir|continuar|segui|revisar)$/.test(command)) return { optionalReviewed: true };
     if (/^(no|cancelar?(?: (?:el )?alta)?|cancelalo|no lo hagas|olvidate|dejalo)$/.test(command)) return 'cancel';
     if (draft.awaiting === 'lookup' && /^(si|busca|consulta|si[, ]+(?:busca|consulta)(?: (?:los )?(?:tipos y )?titulares)?)$/.test(command)) return 'lookup';
     if (session.assetPlan && /^(si|hacelo|hazlo|confirmo|confirmado|si[, ]+(?:hacelo|hazlo|crealo|confirmo|dale)|crealo|dale)$/.test(command)) return 'confirm';

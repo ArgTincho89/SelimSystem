@@ -329,7 +329,7 @@ router.post('/secretary-preview', requireSecretary, (req, res) => {
   if (draft.error) return res.status(draft.status || 400).json({ error: draft.error });
   const parsed = assetForm.validate(db, userId, draft.payload, null, validateAsset);
   if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
-  const input = { name: draft.details.name, location: draft.details.location, propertyKind: draft.payload.asset.propertyKind, ownerId: draft.payload.owners[0].ownerId };
+  const input = { name: draft.details.name, location: draft.details.location, propertyKind: draft.payload.asset.propertyKind, ownerId: draft.payload.owners[0].ownerId, details: draft.details.extra };
   const proposalId = secretaryAssets.remember(req.sessionID, userId, input, draft);
   res.set('Cache-Control', 'no-store').json({ proposalId, details: draft.details });
 });

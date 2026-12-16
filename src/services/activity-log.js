@@ -84,6 +84,7 @@ const ROUTES = [
   r('POST', '/rentals/declarations/:id/modalities/:contractId/end', 'rental.contract-end', 'Finalizaste un contrato del alquiler de', 'finalizar un contrato de un alquiler', 'declaration', { id: 'id', join: '' }),
   r('DELETE', '/rentals/declarations/:id', 'rental.declaration-delete', 'Eliminaste el alquiler de', 'eliminar un alquiler', 'declaration', { id: 'id', join: '' }),
   r('POST', '/rentals/declarations', 'rental.declaration-create', 'Declaraste el alquiler de', 'declarar un alquiler', 'declaration', { join: '' }),
+  r('POST', '/rentals/declarations/secretary-confirm', 'rental.secretary-declare', 'Secretario virtual declaró el alquiler de', 'declarar un alquiler desde Secretario virtual', 'declaration', { join: '' }),
   r('PUT', '/rentals/declarations/:id', 'rental.declaration-update', 'Modificaste el alquiler de', 'modificar un alquiler', 'declaration', { id: 'id', join: '' }),
   r('POST', '/rentals/collections/:id/reverse', 'rental.collection-undo', 'Deshiciste el cobro del alquiler', 'deshacer un cobro de alquiler', 'collection', { id: 'id', withAmount: true }),
   r('POST', '/rentals/collections/:id/secretary-undo', 'rental.secretary-undo', 'Secretario virtual deshizo el cobro del alquiler', 'deshacer un cobro desde Secretario virtual', 'collection', { id: 'id', withAmount: true }),
@@ -119,7 +120,8 @@ const SKIPPED = [/^POST \/auth\/(register|login|logout|forgot-password|reset-pas
   /^(POST|DELETE) \/help-chats(\/[^/]+)?$/,
   /^POST \/secretary\/(chat|transcriptions)$/,
   /^POST \/assets\/secretary-(preview|discard)$/,
-  /^POST \/rentals\/secretary-collect-(preview|discard)$/];
+  /^POST \/rentals\/secretary-collect-(preview|discard)$/,
+  /^POST \/rentals\/declarations\/secretary-(preview|discard)$/];
 
 function assetNameOf(db, userId, assetId) {
   return assetId ? db.findById('assets', assetId, userId)?.name || '' : '';

@@ -9,7 +9,7 @@
 // Flows of kind 'show' only take the person somewhere and explain it: they never change data.
 
 const AssistantFlows = (() => {
-  const D = AssistantDrive;
+  const D = typeof AssistantDrive === 'undefined' ? null : AssistantDrive;
 
   // ───────────── Small helpers ─────────────
 
@@ -37,6 +37,7 @@ const AssistantFlows = (() => {
     ['mutuo', 'Mutuo']
   ];
   const modalityTitle = kind => (MODALITIES.find(item => item[0] === kind) || [kind, kind])[1];
+  const modalityAmountLabel = (kind, title) => `Monto original (${title})${kind === 'locacion' ? ' sin IVA' : ''}`;
 
   async function cached(ctx, key, load) {
     if (!(key in ctx.cache)) ctx.cache[key] = await load();
@@ -419,7 +420,7 @@ const AssistantFlows = (() => {
             options: async () => [{ value: 'ARS', label: 'Pesos (ARS)' }, { value: 'USD', label: 'Dólares (USD)' }, { value: 'EUR', label: 'Euros (EUR)' }],
             apply: async (c, value) => D.set(inBox(`Moneda (${title})`)(), value)
           },
-          formMoneyStep(`${kind}.amount`, inBox(`Monto original (${title})`), `${title}: ¿cuánto se cobra por mes?`,
+          formMoneyStep(`${kind}.amount`, inBox(modalityAmountLabel(kind, title)), `${title}: ¿cuánto se cobra por mes?`,
             'Escribí el monto sin IVA, por ejemplo 350000 o 350.000,50.', { currency: c => c.a[`${kind}.currency`] || 'ARS' })
         );
         if (kind === 'locacion') {
@@ -1147,7 +1148,7 @@ const AssistantFlows = (() => {
   flow({
     id: 'asset.create', group: 'asset', title: 'Agregar un bien',
     hint: 'Una propiedad o un vehículo nuevo',
-    keywords: ['nuevo bien', 'agregar propiedad', 'nueva propiedad', 'compre un departamento', 'auto nuevo', 'agregar auto'],
+    keywords: ['nuevo bien', 'bien mueble', 'agregar propiedad', 'nueva propiedad', 'compre un departamento', 'auto nuevo', 'agregar auto'],
     intro: 'Vamos a agregar un bien. Abro «Nuevo bien» y lo completo con tus respuestas.',
     start: async () => {
       await D.go('/assets');
@@ -1171,9 +1172,14 @@ const AssistantFlows = (() => {
       apply: async (c, value) => D.set(D.field(D.top(), 'Tipo'), value) },
     { ...formTextStep('location', () => D.field(D.top(), 'Ubicación'), '¿Dónde queda?', 'La dirección. Opcional.', { optional: true, skipLabel: 'No indicar' }), when: c => c.a.kind === 'immovable' },
     { ...formTextStep('brand', () => D.field(D.top(), 'Marca'), '¿Qué marca y modelo es?', 'Opcional.', { optional: true, skipLabel: 'No indicar' }), when: c => c.a.kind === 'movable' },
-    { ...formTextStep('plate', () => D.field(D.top(), 'Dominio'), '¿Cuál es la patente?', 'Opcional.', { optional: true, skipLabel: 'No indicar' }), when: c => c.a.kind === 'movable' }
+    { ...formTextStep('plate', () => D.field(D.top(), 'Dominio'), '¿Cuál es la patente?', 'Opcional.', { optional: true, skipLabel: 'No indicar' }), when: c => c.a.kind === 'movable' },
+    { ...formTextStep('mileage', () => D.field(D.top(), 'KMs'), '¿Cuántos kilómetros tiene?', 'Opcional.', { optional: true, skipLabel: 'No indicar' }), when: c => c.extendedFields && c.a.kind === 'movable' },
+    { ...formTextStep('color', () => D.field(D.top(), 'Color'), '¿De qué color es?', 'Opcional.', { optional: true, skipLabel: 'No indicar' }), when: c => c.extendedFields && c.a.kind === 'movable' },
+    { ...formTextStep('notes', () => D.field(D.top(), 'Notas'), '¿Querés agregar una nota?', 'Opcional.', { optional: true, skipLabel: 'No indicar' }), when: c => c.extendedFields }
     ],
-    summary: ctx => ({ title: 'Voy a crear este bien', lines: [`Nombre: ${ctx.a.title}`, `Tipo: ${ctx.labels.kind}${ctx.labels.propertyKind ? ` · ${ctx.labels.propertyKind}` : ''}`, `Titular: ${ctx.labels.owner}`, ...(ctx.a.location ? [`Ubicación: ${ctx.a.location}`] : []), ...(ctx.a.brand ? [`Marca: ${ctx.a.brand}`] : []), ...(ctx.a.plate ? [`Patente: ${ctx.a.plate}`] : [])] }),
+    summary: ctx => ({ title: 'Voy a crear este bien', lines: [`Nombre: ${ctx.a.title}`, `Tipo: ${ctx.labels.kind}${ctx.labels.propertyKind ? ` · ${ctx.labels.propertyKind}` : ''}`, `Titular: ${ctx.labels.owner}`,
+      ...Object.entries({ location: 'Ubicación', brand: 'Marca', plate: 'Patente', mileage: 'Kilómetros', color: 'Color', notes: 'Notas' })
+        .filter(([key]) => ctx.a[key]).map(([key, label]) => `${label}: ${ctx.a[key]}`)] }),
     commit: clickSave('Crear bien'),
     success: ctx => `Listo: agregué «${ctx.a.title}» a tus bienes.`
   });
@@ -1273,6 +1279,11 @@ const AssistantFlows = (() => {
         { ...formTextStep('taxId', () => D.field(D.top(), 'CUIL/CUIT'), '¿Tenés el CUIT?', 'Opcional.', { optional: true, skipLabel: 'No lo tengo' }), when: c => fresh(c) && c.a.kind === 'entity' },
         { ...formTextStep('phone', () => D.field(D.top(), 'Teléfono'), '¿Un teléfono de contacto?', 'Opcional.', { optional: true, skipLabel: 'No lo tengo' }), when: fresh }
       );
+      if (ctx.extendedFields) steps.push(
+        { ...formTextStep('email', () => D.field(D.top(), 'Correo electrónico'), '¿Un correo electrónico de contacto?', 'Opcional.', { optional: true }), when: fresh },
+        { ...formTextStep('address', () => D.field(D.top(), 'Dirección'), '¿Cuál es la dirección de la organización?', 'Opcional.', { optional: true }), when: c => fresh(c) && c.a.kind === 'entity' },
+        { ...formTextStep('notes', () => D.field(D.top(), 'Notas generales'), '¿Querés agregar alguna nota?', 'Opcional.', { optional: true }), when: fresh }
+      );
       if (role === 'provider') {
         steps.push({
           key: 'categories', type: 'multi', when: fresh, ask: '¿Qué tipo de gastos te cobra?', why: 'Elegí al menos una categoría. La primera se usa al crear sus obligaciones.',
@@ -1286,7 +1297,10 @@ const AssistantFlows = (() => {
     summary: ctx => {
       if (ctx.a.origin === 'existing') return { title: `Voy a agregar este ${noun}`, lines: [`${ctx.labels.existing} pasa a figurar también como ${noun}.`] };
       const name = ctx.a.kind === 'person' ? `${ctx.a.firstName} ${ctx.a.lastName}` : ctx.a.business;
-      return { title: `Voy a agregar este ${noun}`, lines: [`Nombre: ${name}`, ...(ctx.a.dni ? [`DNI: ${ctx.a.dni}`] : []), ...(ctx.a.taxId ? [`CUIT: ${ctx.a.taxId}`] : []), ...(ctx.a.phone ? [`Teléfono: ${ctx.a.phone}`] : []), ...(ctx.labels.categories ? [`Categorías: ${ctx.labels.categories}`] : [])] };
+      return { title: `Voy a agregar este ${noun}`, lines: [`Nombre: ${name}`,
+        ...Object.entries({ dni: 'DNI', taxId: 'CUIT', phone: 'Teléfono', email: 'Correo electrónico', address: 'Dirección', notes: 'Notas' })
+          .filter(([key]) => ctx.a[key]).map(([key, label]) => `${label}: ${ctx.a[key]}`),
+        ...(ctx.labels.categories ? [`Categorías: ${ctx.labels.categories}`] : [])] };
     },
     inverse: (entry, ctx) => {
       const p = AssistantInverse.parts(entry.url);
@@ -2039,7 +2053,7 @@ const AssistantFlows = (() => {
         ask: `${title}: ¿hasta cuándo dura?`, why: 'Si no tiene fecha de fin, elegí «Sin fecha de fin».', optional: true, skipLabel: 'Sin fecha de fin' },
       { key: `${kind}.currency`, label: `${title}: moneda`, type: 'choose', control: control(`Moneda (${title})`), offer, need: c => addedModality(c, kind),
         ask: `${title}: ¿en qué moneda se cobra?`, why: 'El monto no se convierte: se interpreta en la moneda nueva.' },
-      { key: `${kind}.amount`, label: `${title}: monto original`, type: 'money', control: control(`Monto original (${title})`), offer, need: c => addedModality(c, kind),
+      { key: `${kind}.amount`, label: `${title}: monto original`, type: 'money', control: control(modalityAmountLabel(kind, title)), offer, need: c => addedModality(c, kind),
         currency: c => c.a[`${kind}.currency`] || (D.top() && controlText(D.field(modalityBox(kind), `Moneda (${title})`))) || 'ARS',
         ask: `${title}: ¿cuál es el monto original por mes?`, why: 'El monto del contrato. Para registrar un aumento usá «Actualizar el monto del alquiler».' }
     ];

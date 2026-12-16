@@ -25,7 +25,7 @@ const RentalDeclarationModal = {
     const currencyValue = data.currencyCode || 'ARS';
     const startDate = create('input', { className: 'form-control', type: 'date', value: data.startDate || this.today(), 'aria-label': `Fecha de inicio (${title})` });
     const endDate = create('input', { className: 'form-control', type: 'date', value: data.endDate || '', 'aria-label': `Fecha de finalización (${title})` });
-    const amount = MoneyInput.create({ currency: currencyValue, value: data.amount ?? null, ariaLabel: `Monto original (${title})` });
+    const amount = MoneyInput.create({ currency: currencyValue, value: data.amount ?? null, ariaLabel: `Monto original (${title})${kind === 'locacion' ? ' sin IVA' : ''}` });
     const currency = create('select', { className: 'form-control', 'aria-label': `Moneda (${title})` });
     this.CURRENCIES.forEach(code => currency.appendChild(create('option', { value: code, textContent: code })));
     currency.value = currencyValue;
@@ -33,7 +33,7 @@ const RentalDeclarationModal = {
     const criterion = create('input', { className: 'form-control', type: 'text', maxLength: 120, value: data.adjustmentCriterion || '', 'aria-label': `Criterio de ajuste (${title})` });
     this.field(box, 'Fecha de inicio', startDate);
     this.field(box, 'Fecha de finalización', endDate);
-    this.field(box, 'Monto original', amount);
+    this.field(box, kind === 'locacion' ? 'Monto original (sin IVA)' : 'Monto original', amount);
     let iva = null;
     const total = create('small', { className: 'text-muted', dataset: { totalWithIva: 'true' } });
     if (kind === 'locacion') {
@@ -80,7 +80,7 @@ const RentalDeclarationModal = {
     try { owners = await API.owners.list(); } catch (error) { showToast(error.message, 'error'); return; }
     const body = create('div', { style: { maxHeight: '65vh', overflowY: 'auto', paddingRight: '4px' } });
     const tenantSelect = create('select', { className: 'form-control', multiple: true, 'aria-label': 'Inquilino' });
-    const tenantIds = new Set((declaration?.tenants || []).map(item => item.id));
+    const tenantIds = new Set(declaration ? (declaration.tenants || []).map(item => item.id) : options.initialDraft?.tenantIds || []);
     // Every entity with the tenant role (a titular can also be a tenant), except the current titulares of this asset.
     const today = new Date().toISOString().slice(0, 10);
     const holderIds = new Set((asset.ownerships || []).filter(item => !item.endDate || item.endDate >= today).map(item => item.ownerId));
@@ -98,7 +98,9 @@ const RentalDeclarationModal = {
     const checks = create('div', { style: { display: 'grid', gap: '4px', margin: '8px 0' } });
     body.appendChild(checks);
     const editableStatuses = options.declaration ? ['active', 'draft', 'ended'] : ['active', 'draft'];
-    const existing = new Map((declaration?.modalities || []).filter(item => editableStatuses.includes(item.status)).map(item => [item.kind, item]));
+    const existing = declaration
+      ? new Map((declaration.modalities || []).filter(item => editableStatuses.includes(item.status)).map(item => [item.kind, item]))
+      : new Map(Object.entries(options.initialDraft?.modalities || {}));
     this.MODALITIES.forEach(([kind, title]) => {
       const set = this.buildFieldset(kind, title, existing.get(kind) || {});
       const checkbox = create('input', { type: 'checkbox', dataset: { modalityCheck: kind } });
@@ -129,6 +131,7 @@ const RentalDeclarationModal = {
     // the declaration keeps its data. The tenant entered here can be its responsible.
     const obligations = page.renderObligations(slot, asset, {
       allowTenant: true,
+      responsibilities: options.initialDraft?.responsibilities,
       onNewObligation: () => ObligationsPage.showStackedCreate({
         assetId: asset.id,
         tenantNames: [...tenantSelect.selectedOptions].map(option => option.textContent),
@@ -138,7 +141,7 @@ const RentalDeclarationModal = {
       })
     });
     const notes = create('textarea', { className: 'form-control', rows: 3, maxLength: 4000, 'aria-label': 'Notas' });
-    notes.value = declaration?.notes || '';
+    notes.value = declaration?.notes || options.initialDraft?.notes || '';
     this.field(body, 'Notas', notes);
 
     const errorBox = create('p', { className: 'text-danger', role: 'alert', dataset: { declarationError: 'true' }, style: { display: 'none', margin: '6px 0' } });
@@ -167,12 +170,11 @@ const RentalDeclarationModal = {
       confirmed = false;
       const payload = { assetId: asset.id, tenantIds: [...tenantSelect.selectedOptions].map(option => option.value), notes: notes.value.trim(), modalities, ...obligations.collect(), ...(pendingToken ? { pendingObligationToken: pendingToken } : {}) };
       try {
-        if (editing) await API.rentals.declarations.update(declaration.id, payload);
-        else await API.rentals.declarations.create(payload);
+        const result = editing ? await API.rentals.declarations.update(declaration.id, payload) : await API.rentals.declarations.create(payload);
         saved = true;
         Modal.hide();
         showToast(editing ? 'Alquiler actualizado' : 'Alquiler declarado');
-        await (options.onDone ? options.onDone() : page.showDetails(asset.id));
+        await (options.onDone ? options.onDone(result) : page.showDetails(asset.id));
       } catch (error) {
         showError(error.message);
         // Overlapping rental: offer to declare the termination of the rental in force (stacked, keeps this form).

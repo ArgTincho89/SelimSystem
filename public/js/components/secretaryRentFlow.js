@@ -166,6 +166,7 @@ const SecretaryRentFlow = {
       if (!chat.current(session)) return;
       chat.addMessage('assistant', `Listo, registré ${result.groups.length} cobros de alquiler. En Logs podés ver y deshacer cada cobro por separado.`);
       for (const group of result.groups) {
+        chat.rememberRecord(session, 'rentCollection', { id: group.id, name: group.assetName });
         const detail = group.lines.map(line =>
           `${modalityLabel(line.modality) || 'Alquiler'}: ${formatearMonedaConCodigo(line.amount, line.currency)} en ${line.account}`).join('\n');
         chat.addMessage('assistant', `Cobro registrado: ${group.assetName || 'Alquiler'}.\n${detail}`);

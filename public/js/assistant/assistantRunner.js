@@ -99,7 +99,7 @@ const AssistantRunner = (() => {
     // ───── Flows ─────
 
     function newCtx(flow, preset) {
-      return { flow, a: {}, labels: {}, questions: {}, cache: {}, preset: { ...(preset || {}) } };
+      return { flow, a: {}, labels: {}, questions: {}, cache: {}, preset: { ...(preset || {}) }, extendedFields: ui.extendedFields === true };
     }
 
     function nextStep(ctx) {
@@ -176,6 +176,7 @@ const AssistantRunner = (() => {
       const ctx = st.ctx;
       const flow = ctx.flow;
       if (flow.kind === 'show') {
+        ui.onRead?.(ctx.a, ctx.labels);
         emit({ type: 'done', text: flow.success(ctx) });
         st.ctx = null;
         showMenu(F.MENUS[flow.group] ? flow.group : 'root', '¿Algo más?');
@@ -241,7 +242,8 @@ const AssistantRunner = (() => {
       const reasonText = `${AssistantInverse.REASON}: ${flow.title}`;
       const plan = buildPlan(flow, ctx, session.entries, reasonText);
       const final = Boolean(flow.final || plan.final);
-      st.entries.push({ kind: 'commit', id: flow.id, plan, final, label: flow.title, finalNote: flow.finalNote || '' });
+      const receipt = ui.onSave?.(saved);
+      st.entries.push({ kind: 'commit', id: flow.id, plan, final, label: flow.title, finalNote: flow.finalNote || '', receipt });
       D.clearFocus();
       const tail = final
         ? (flow.finalNote || 'Esta acción no se puede deshacer automáticamente.')
@@ -400,6 +402,7 @@ const AssistantRunner = (() => {
         return;
       }
       st.entries.pop();
+      ui.onUndo?.(last.receipt);
       emit({ type: 'done', text: `Listo: deshice «${last.label}».`, undone: true });
       await D.refresh();
       if (await rebuild()) {
@@ -513,6 +516,19 @@ const AssistantRunner = (() => {
       return answer(values, labels.join(', '));
     }
 
+    async function enterValue(step, text) {
+      let value = text;
+      if (step.type === 'money') value = parseMoney(text);
+      if (step.type === 'date') {
+        value = parseDate(text);
+        if (!value) { emit({ type: 'error', text: 'No entendí la fecha. Escribila como día-mes-año, por ejemplo 05-12-2026, o «hoy».' }); return undefined; }
+      }
+      if (step.type === 'number') value = Number(text.replace(',', '.'));
+      const problem = validate(step, value);
+      if (problem) { emit({ type: 'error', text: problem }); return undefined; }
+      return answer(value, formatValue(step, value));
+    }
+
     async function typed(text) {
       const clean = String(text || '').trim();
       const normal = F.normalize(clean);
@@ -567,16 +583,7 @@ const AssistantRunner = (() => {
         }
         const chip = byNumber(options);
         if (chip) return choose(chip);
-        let value = clean;
-        if (step.type === 'money') value = parseMoney(clean);
-        if (step.type === 'date') {
-          value = parseDate(clean);
-          if (!value) { emit({ type: 'error', text: 'No entendí la fecha. Escribila como día-mes-año, por ejemplo 05-12-2026, o «hoy».' }); return undefined; }
-        }
-        if (step.type === 'number') value = Number(clean.replace(',', '.'));
-        const problem = validate(step, value);
-        if (problem) { emit({ type: 'error', text: problem }); return undefined; }
-        return answer(value, formatValue(step, value));
+        return enterValue(step, clean);
       }
       return undefined;
     }
@@ -593,7 +600,17 @@ const AssistantRunner = (() => {
         showMenu('root');
       },
       pick: option => guarded(() => choose(option)),
+      openFlow: (id, preset) => guarded(() => startFlow(id, preset)),
+      cancel: () => guarded(() => cancelFlow(true)),
+      active: () => Boolean(st.ctx || st.pendingUndo),
       pickMany: (values, labels) => guarded(() => chooseMany(values, labels)),
+      enterSuggested: (key, value) => guarded(() => {
+        const current = st.current;
+        if (current?.kind === 'step' && current.step.key === key && ['text', 'number', 'date', 'money'].includes(current.step.type)) {
+          return enterValue(current.step, value);
+        }
+        return undefined;
+      }),
       input: text => guarded(() => typed(text)),
       undo: () => guarded(() => undo(), 'Deshaciendo…'),
       home: () => guarded(() => goHome()),

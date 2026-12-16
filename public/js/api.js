@@ -49,8 +49,11 @@ const API = {
   },
 
   secretary: {
-    chat(messages, signal) {
-      return this.request('/secretary/chat', JSON.stringify({ messages }), signal, { 'Content-Type': 'application/json' });
+    previewDeclaration(input) { return API.post('/rentals/declarations/secretary-preview', input); },
+    confirmDeclaration(proposalId) { return API.post('/rentals/declarations/secretary-confirm', { proposalId, confirmed: true }); },
+    discardDeclaration(proposalId) { return API.post('/rentals/declarations/secretary-discard', { proposalId }); },
+    chat(messages, signal, context) {
+      return this.request('/secretary/chat', JSON.stringify({ messages, context }), signal, { 'Content-Type': 'application/json' });
     },
     transcribe(audio, signal) {
       const form = new FormData();

@@ -50,7 +50,7 @@ async function respond(req, res, operation, unavailable) {
 router.post('/chat', (req, res) => {
   const input = secretary.chatInput(req.body?.messages);
   if (!input) return res.status(400).json({ error: 'Revisá el mensaje y volvé a enviarlo.' });
-  return respond(req, res, () => secretary.reply(input), 'Por ahora no pude responder. Probá de nuevo en un rato.');
+  return respond(req, res, () => secretary.reply(input, req.body?.context), 'Por ahora no pude responder. Probá de nuevo en un rato.');
 });
 
 router.post('/transcriptions', (req, res) => {
