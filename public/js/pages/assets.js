@@ -352,7 +352,6 @@ const AssetsPage = {
       const row = create('div', { className: 'card', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px', padding: '10px' } });
       const select = this.select(ownerChoices, record.ownerId || '');
       select.setAttribute('aria-label', 'Titular');
-      if (nativeAssistedSelect) select.dataset.native = 'true';
       const percentage = create('input', { className: 'form-control', type: 'text', inputMode: 'decimal', placeholder: '%', value: record.percentage ?? '', 'aria-label': 'Porcentaje' });
       const percentageGroup = create('label', {}, [create('span', { textContent: 'Porcentaje (%)' }), percentage]);
       const remove = create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Quitar', onClick: () => { row.remove(); refreshOwners(); } });

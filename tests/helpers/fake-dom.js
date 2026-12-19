@@ -15,7 +15,7 @@ class FakeElement {
     this.children = [];
     this.attributes = {};
     this.dataset = {};
-    this.style = {};
+    this.style = { setProperty(name, value) { this[name] = value; } };
     this.listeners = {};
     this.hidden = false;
     this.disabled = false;

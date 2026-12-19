@@ -1730,3 +1730,7 @@ body.desktop-mode .help-bubble {
     max-width: 94%;
   }
 }
+
+/* The Secretary bubble sits above the Ayuda bubble when both are minimized. */
+.help-bubble.secretary-bubble { margin-bottom: calc(var(--touch-min) + var(--space-sm)); }
+.secretary-bubble .help-bubble-icon svg { width: 18px; height: 18px; }

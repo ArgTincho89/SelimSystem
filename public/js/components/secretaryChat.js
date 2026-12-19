@@ -9,17 +9,18 @@ const SecretaryChat = {
 
   open() {
     if (App.user?.secretaryEnabled !== true) return;
-    if (this.session?.userId === App.user.id) { this.els.input.focus(); return; }
+    if (this.session?.userId === App.user.id) { this.restore(); return; }
     this.close(false);
     HelpAssistant.minimize();
     this.session = { userId: App.user.id, conversationId: null, busy: false, audio: null, voice: false, plan: null, executor: null, runner: null, actions: {} };
     const size = HelpAssistant.loadSize();
     const title = create('strong', { textContent: 'Secretario virtual' });
     const report = create('button', { className: 'help-icon-btn', type: 'button', 'aria-label': 'Avisar que algo salió mal', title: 'Esto salió mal', textContent: '⚑', onClick: () => this.feedback() });
+    const minimize = create('button', { className: 'help-icon-btn', type: 'button', 'aria-label': 'Minimizar Secretario virtual', title: 'Minimizar', textContent: '—', onClick: () => this.minimize() });
     const close = create('button', { className: 'help-icon-btn', type: 'button', 'aria-label': 'Cerrar Secretario virtual', textContent: '✕', onClick: () => this.close() });
     const header = create('div', { className: 'help-header' }, [
       create('span', { innerHTML: this.ROBOT }), create('div', { className: 'help-header-title' }, [title]),
-      create('div', { className: 'help-header-actions' }, [report, close])
+      create('div', { className: 'help-header-actions' }, [report, minimize, close])
     ]);
     const messages = create('div', { className: 'help-messages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Mensajes de Secretario virtual' });
     const status = create('div', { className: 'secretary-status', role: 'status' });
@@ -39,7 +40,13 @@ const SecretaryChat = {
     on(this.root, 'keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); }
     });
+    // Minimizing keeps the conversation, the pending plan and a running execution; the bubble brings the window back.
+    this.bubble = create('button', {
+      className: 'help-bubble secretary-bubble', type: 'button', hidden: true, 'aria-label': 'Abrir Secretario virtual (conversación minimizada)',
+      onClick: () => this.restore()
+    }, [create('span', { className: 'help-bubble-icon', innerHTML: this.ROBOT }), create('span', { textContent: 'Secretario' })]);
     document.body.appendChild(this.root);
+    document.body.appendChild(this.bubble);
     this.addMessage('assistant', 'Hola, Eduardo. Decime qué necesitás hacer en SelimSystem, con tus palabras. Antes de hacer cualquier cambio te muestro el plan y espero tu confirmación. Podés escribir o tocar el micrófono. OpenAI procesa los mensajes y el audio: no incluyas contraseñas ni números de cuenta.');
     input.focus();
   },
@@ -53,10 +60,28 @@ const SecretaryChat = {
     API.actor = null;
     this.dock(false);
     this.root?.remove();
+    this.bubble?.remove();
     this.root = null;
+    this.bubble = null;
     this.session = null;
     this.els = null;
     if (focus) $('#navbar [data-action="secretary"]')?.focus();
+  },
+
+  minimize() {
+    if (!this.root || this.root.hidden) return;
+    this.root.hidden = true;
+    this.dock(false);
+    this.bubble.hidden = false;
+    this.bubble.focus();
+  },
+
+  restore() {
+    if (!this.root) return;
+    if (this.root.hidden && this.session?.executor?.running) this.dock(true);
+    this.root.hidden = false;
+    this.bubble.hidden = true;
+    this.els.input.focus();
   },
 
   current(session) {
@@ -70,6 +95,7 @@ const SecretaryChat = {
 
   showChoices(session, actions) {
     this.clearChoices(session);
+    if (this.root?.hidden) this.restore(); // a question needs Eduardo: bring the window back
     const card = create('div', { className: 'help-options', role: 'group', 'aria-label': 'Opciones del Secretario virtual' });
     for (const [label, run] of actions) {
       card.appendChild(create('button', { className: 'btn btn-secondary', type: 'button', textContent: label, onClick: async () => {

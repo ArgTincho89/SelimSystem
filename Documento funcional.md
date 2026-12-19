@@ -1,6 +1,6 @@
 # SelimSystem — Documento funcional
 
-**Versión del producto:** 1.28.0
+**Versión del producto:** 1.28.1
 **Entorno productivo:** https://selimsystem.fly.dev
 **Fecha del documento:** 20/11/2026
 
@@ -797,6 +797,7 @@ Sección con el contenido descrito en el capítulo 8 (alta, edición, subcategor
 - Al confirmar, ejecuta cada paso a la vista, con los mismos casos guiados de Ayuda y las mismas validaciones de cada pantalla. Si falta o no sirve un dato, se detiene y lo pregunta. Si un paso falla, se detiene y lo informa.
 - El cobro de todos los alquileres del mes muestra una vista previa y pide una segunda confirmación (**Sí, registrar estos cobros**).
 - **Deshacer el último paso** aparece en el chat cuando la acción se puede revertir. Lo que hace el Secretario figura en Logs con origen **Secretario virtual**.
+- **—** (Minimizar) reduce el chat a una burbuja **Secretario** sin perder la conversación ni el plan; si el Secretario necesita una respuesta, la ventana vuelve a abrirse.
 - **⚑ Esto salió mal** deja una nota sobre la conversación para mejorar el Secretario.
 - Las conversaciones se guardan en el servidor y se administran desde Perfil → Conversaciones del Secretario. El audio no se guarda. El Secretario solo usa funciones de la aplicación; no puede modificarla.
 

@@ -2,6 +2,11 @@
 
 ## [Sin publicar]
 
+## [1.28.1] - 2026-12-19
+
+- El botón **+ Nuevo bien** de Bienes vuelve a abrir el formulario.
+- Podés minimizar el chat del Secretario virtual con **—**. Queda una burbuja **Secretario** para volver, sin perder la conversación.
+
 ## [1.28.0] - 2026-12-19
 
 - El Secretario virtual ahora entiende pedidos con tus palabras, aunque pidas varias cosas juntas, y recuerda toda la conversación.
