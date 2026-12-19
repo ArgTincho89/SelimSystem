@@ -318,53 +318,6 @@ function requireSecretary(req, res, next) {
   next();
 }
 
-router.get('/secretary-options', requireSecretary, (req, res) => {
-  res.set('Cache-Control', 'no-store').json(secretaryAssets.choices(req.app.locals.db, req.session.userId));
-});
-
-router.post('/secretary-preview', requireSecretary, (req, res) => {
-  const db = req.app.locals.db;
-  const userId = req.session.userId;
-  const draft = secretaryAssets.preview(db, userId, req.body);
-  if (draft.error) return res.status(draft.status || 400).json({ error: draft.error });
-  const parsed = assetForm.validate(db, userId, draft.payload, null, validateAsset);
-  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
-  const input = { name: draft.details.name, location: draft.details.location, propertyKind: draft.payload.asset.propertyKind, ownerId: draft.payload.owners[0].ownerId, details: draft.details.extra };
-  const proposalId = secretaryAssets.remember(req.sessionID, userId, input, draft);
-  res.set('Cache-Control', 'no-store').json({ proposalId, details: draft.details });
-});
-
-router.post('/secretary-confirm', requireSecretary, (req, res) => {
-  const db = req.app.locals.db;
-  const userId = req.session.userId;
-  const ticket = secretaryAssets.find(req.sessionID, userId, req.body?.proposalId);
-  if (req.body?.confirmed !== true || !ticket) {
-    return res.status(409).json({ error: 'La propuesta ya no está disponible. Revisá el inmueble y confirmalo de nuevo.' });
-  }
-  res.locals.activityMeta = { actor: 'secretary' };
-  if (ticket.result) {
-    if (!db.findById('assets', ticket.result.id, userId)) return res.status(409).json({ error: 'El inmueble de esa propuesta ya no está disponible.' });
-    return res.json({ ...ticket.result, replayed: true });
-  }
-  const draft = secretaryAssets.preview(db, userId, ticket.input);
-  if (draft.error || JSON.stringify(draft.details) !== JSON.stringify(ticket.details)) {
-    return res.status(409).json({ error: draft.error || 'Los datos cambiaron. Revisá la propuesta antes de confirmar.' });
-  }
-  const parsed = assetForm.validate(db, userId, draft.payload, null, validateAsset);
-  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
-  let asset;
-  try { asset = assetForm.apply(db, userId, null, parsed.value); }
-  catch { db.clearCache(); return res.status(500).json({ error: 'No se pudo guardar el inmueble.' }); }
-  res.locals.activityMeta.undo = { type: 'asset.secretary-create', assetId: asset.id, snapshot: secretaryAssets.snapshot(db, userId, asset.id) };
-  ticket.result = { id: asset.id, name: asset.name };
-  return res.status(201).json(ticket.result);
-});
-
-router.post('/secretary-discard', requireSecretary, (req, res) => {
-  secretaryAssets.discard(req.sessionID, req.session.userId, req.body?.proposalId);
-  res.json({ ok: true });
-});
-
 router.put('/:id/form', (req, res) => {
   const asset = req.app.locals.db.findById('assets', req.params.id, req.session.userId);
   if (!asset) return res.status(404).json({ error: 'Bien no encontrado' });
@@ -529,10 +482,6 @@ function undoSecretaryAsset(req, res) {
 }
 
 router.post('/:id/secretary-undo', requireSecretary, undoSecretaryAsset);
-router.post('/:id/secretary-chat-undo', requireSecretary, (req, res) => {
-  res.locals.activityMeta = { actor: 'secretary' };
-  return undoSecretaryAsset(req, res);
-});
 
 router.delete('/:id', deleteAsset);
 

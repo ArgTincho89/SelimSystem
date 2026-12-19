@@ -1,6 +1,6 @@
 # SelimSystem — Documento funcional
 
-**Versión del producto:** 1.27.0
+**Versión del producto:** 1.28.0
 **Entorno productivo:** https://selimsystem.fly.dev
 **Fecha del documento:** 20/11/2026
 
@@ -745,6 +745,7 @@ Sección con el contenido descrito en el capítulo 8 (alta, edición, subcategor
 - **Datos de la cuenta:** usuario y email.
 - **Apariencia:** **Modo oscuro** (predeterminado) o **Modo claro**. Se guarda en el dispositivo y se aplica al instante en toda la app. En modo claro, la sección actual del menú se resalta con fondo de color, texto en negrita y una barra de acento (a la izquierda en el menú lateral, arriba en la barra inferior).
 - **Logs:** abre la pantalla de Logs.
+- **Conversaciones del Secretario** (solo cuentas con Secretario virtual): lista las conversaciones guardadas. **Exportar** descarga un archivo JSONL; después, **Borrar las exportadas** las quita del servidor previa confirmación. Solo se borran las que se exportaron.
 - **Acciones de cuenta:**
   - **Cambiar email:** nuevo email y contraseña actual. El email no puede estar en uso.
   - **Cambiar contraseña:** actual, nueva (mínimo 6) y repetición.
@@ -785,6 +786,19 @@ Sección con el contenido descrito en el capítulo 8 (alta, edición, subcategor
 - **—** (Minimizar) reduce la ventana a una burbuja **Ayuda** sin perder la conversación; la tecla Escape también minimiza. **✕** (Cerrar) guarda la conversación en el historial si hubo al menos una respuesta, y la próxima vez que se abre **Ayuda** empieza una conversación nueva. **+** inicia una conversación nueva.
 - **Tamaño:** se cambia arrastrando la esquina superior izquierda (o con las flechas del teclado sobre ella), entre 320 × 360 px y el tamaño de la pantalla; se recuerda en el dispositivo. En el celular ocupa toda la pantalla.
 - **Historial** (panel izquierdo, botón **Historial**): las conversaciones guardadas, de la más nueva a la más antigua, con fecha y hora (dd-mm-aaaa hh:mm) y el tema más específico al que se llegó. Se guardan **en el servidor, por cuenta**: se ven desde cualquier navegador o dispositivo (hasta 100 por cuenta; al superarlo se descarta la más antigua). Al elegir una se muestra en solo lectura con el aviso "Conversación del dd-mm-aaaa hh:mm — solo lectura" y los botones **Volver a la conversación actual** y **Nueva conversación**. Si no hay conexión, se indica en el panel y la conversación se guarda cuando vuelva la conexión ("Pendiente de guardar"). Las conversaciones de ayuda no se registran en Logs.
+
+### 13.4 Secretario virtual
+
+**Desde la versión 1.28.0 el Secretario es un agente de inteligencia artificial** (solo cuentas habilitadas; usa OpenAI):
+
+- Se le habla con palabras propias, por escrito o con el micrófono. Puede pedir varias cosas en un mismo mensaje y recuerda toda la conversación, incluidos los registros que acaba de crear.
+- Antes de preguntar, consulta lo que ya existe (bienes, personas, cuentas, categorías, obligaciones, alquileres pendientes, movimientos y avisos). Solo pide los datos obligatorios que faltan.
+- Arma un **plan numerado** con lo que va a hacer y pregunta **¿Lo hago?**: **Sí, hacelo**, **Cambiar algo** o **Cancelar**. **Nunca hace nada sin confirmación.** Si se pide un cambio, arma un plan nuevo que reemplaza al anterior.
+- Al confirmar, ejecuta cada paso a la vista, con los mismos casos guiados de Ayuda y las mismas validaciones de cada pantalla. Si falta o no sirve un dato, se detiene y lo pregunta. Si un paso falla, se detiene y lo informa.
+- El cobro de todos los alquileres del mes muestra una vista previa y pide una segunda confirmación (**Sí, registrar estos cobros**).
+- **Deshacer el último paso** aparece en el chat cuando la acción se puede revertir. Lo que hace el Secretario figura en Logs con origen **Secretario virtual**.
+- **⚑ Esto salió mal** deja una nota sobre la conversación para mejorar el Secretario.
+- Las conversaciones se guardan en el servidor y se administran desde Perfil → Conversaciones del Secretario. El audio no se guarda. El Secretario solo usa funciones de la aplicación; no puede modificarla.
 
 ---
 

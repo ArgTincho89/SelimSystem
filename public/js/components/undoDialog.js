@@ -31,7 +31,6 @@ const UndoDialog = {
 
   // Sends the undo to the endpoint of the descriptor type.
   async request(descriptor, reason, fromSecretary = false) {
-    if (fromSecretary && descriptor.type === 'asset.secretary-create') return API.assets.undoSecretaryAssetFromChat(descriptor.assetId, reason);
     if (fromSecretary && descriptor.type === 'rental.collection') return API.rentals.undoSecretaryCollection(descriptor.collectionId, reason);
     if (descriptor.type === 'asset.secretary-create') return API.assets.undoSecretaryAsset(descriptor.assetId, reason);
     if (descriptor.type === 'obligation.payment') return API.obligations.revertPayment(descriptor.obligationId, descriptor.occurrenceId, descriptor.transactionId, { reason });

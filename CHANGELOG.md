@@ -2,6 +2,13 @@
 
 ## [Sin publicar]
 
+## [1.28.0] - 2026-12-19
+
+- El Secretario virtual ahora entiende pedidos con tus palabras, aunque pidas varias cosas juntas, y recuerda toda la conversación.
+- Antes de hacer algo te muestra un plan numerado y espera tu confirmación. Después lo hace a la vista, paso a paso, y si falta un dato se detiene y te lo pregunta.
+- Podés deshacer el último paso desde el chat y marcar con ⚑ una respuesta que salió mal.
+- Perfil → Conversaciones del Secretario permite exportar las conversaciones y borrarlas del servidor.
+
 ## [1.27.0] - 2026-12-16
 
 - El Secretario virtual puede usar el inmueble que acabás de crear para preparar una declaración de alquiler. Pide los datos por modalidad, muestra una vista previa y espera tu confirmación antes de guardar.

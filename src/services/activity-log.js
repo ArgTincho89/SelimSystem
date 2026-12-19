@@ -118,10 +118,9 @@ const SECTIONS = { auth: 'tu perfil', categories: 'tus categorías', transaction
 const SKIPPED = [/^POST \/auth\/(register|login|logout|forgot-password|reset-password)$/, /^DELETE \/auth\/account$/,
   // Help-assistant transcripts are support history, not user actions on their data.
   /^(POST|DELETE) \/help-chats(\/[^/]+)?$/,
-  /^POST \/secretary\/(chat|transcriptions)$/,
-  /^POST \/assets\/secretary-(preview|discard)$/,
-  /^POST \/rentals\/secretary-collect-(preview|discard)$/,
-  /^POST \/rentals\/declarations\/secretary-(preview|discard)$/];
+  // Secretary chat, voice and its conversation archive are support history, not actions on business data.
+  /^(POST|DELETE) \/secretary(\/.*)?$/,
+  /^POST \/rentals\/secretary-collect-(preview|discard)$/];
 
 function assetNameOf(db, userId, assetId) {
   return assetId ? db.findById('assets', assetId, userId)?.name || '' : '';

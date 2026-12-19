@@ -3,7 +3,7 @@ const activityLog = require('../services/activity-log');
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 // Records one audit entry per authenticated write action on 'finish'. Recognized idempotent replays are omitted:
-// every failure is swallowed and reported to the console only. Bodies, queries and headers are never read:
+// every failure is swallowed and reported to the console only. Bodies and queries are never read (of the headers, only X-Selim-Actor):
 // routes pass structured context through res.locals.activityMeta instead.
 function activityLogMiddleware(req, res, next) {
   try {
@@ -28,8 +28,9 @@ function activityLogMiddleware(req, res, next) {
         const entityId = context.entityId || (outcome === 'success' ? createdId : null);
         let label = context.entityLabel || (entityId ? activityLog.labelFor(db, userId, context.route && context.route.entityType, entityId) : '');
         // Structured context (success only): derived from the entity, refined by what the route knows via res.locals.activityMeta.
+        // The header only labels the user's own request as run by the Secretario virtual; it grants nothing.
         const meta = { assetId: null, ownerIds: [], tenantIds: [], categoryId: null, undo: null,
-          actor: res.locals.activityMeta?.actor === 'secretary' ? 'secretary' : 'user' };
+          actor: res.locals.activityMeta?.actor === 'secretary' || req.get('X-Selim-Actor') === 'secretary' ? 'secretary' : 'user' };
         if (outcome === 'success') {
           const known = context.derived || {};
           const later = activityLog.deriveMeta(db, userId, context.route && context.route.entityType, entityId);

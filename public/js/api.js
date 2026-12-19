@@ -13,10 +13,13 @@ const API = {
     return tracked;
   },
 
+  // Set while the Secretario virtual runs a confirmed plan: the server logs those writes with actor "secretary".
+  actor: null,
+
   async send(method, url, body) {
     const opts = {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(this.actor ? { 'X-Selim-Actor': this.actor } : {}) },
       credentials: 'same-origin'
     };
     if (body) opts.body = JSON.stringify(body);
@@ -49,11 +52,8 @@ const API = {
   },
 
   secretary: {
-    previewDeclaration(input) { return API.post('/rentals/declarations/secretary-preview', input); },
-    confirmDeclaration(proposalId) { return API.post('/rentals/declarations/secretary-confirm', { proposalId, confirmed: true }); },
-    discardDeclaration(proposalId) { return API.post('/rentals/declarations/secretary-discard', { proposalId }); },
-    chat(messages, signal, context) {
-      return this.request('/secretary/chat', JSON.stringify({ messages, context }), signal, { 'Content-Type': 'application/json' });
+    chat(body, signal) {
+      return this.request('/secretary/chat', JSON.stringify(body), signal, { 'Content-Type': 'application/json' });
     },
     transcribe(audio, signal) {
       const form = new FormData();
@@ -63,9 +63,17 @@ const API = {
     async request(path, body, signal, headers) {
       const response = await fetch('/api' + path, { method: 'POST', credentials: 'same-origin', body, signal, headers });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || typeof data.text !== 'string') throw new Error(data.error || 'No pude completar el pedido. Probá de nuevo.');
+      if (!response.ok || typeof data.text !== 'string') {
+        throw Object.assign(new Error(data.error || 'No pude completar el pedido. Probá de nuevo.'), { status: response.status, conversationId: data.conversationId });
+      }
       return data;
-    }
+    },
+    confirmPlan(conversationId, planId) { return API.post(`/secretary/conversations/${encodeURIComponent(conversationId)}/plans/${encodeURIComponent(planId)}/confirm`); },
+    event(conversationId, event) { return API.post(`/secretary/conversations/${encodeURIComponent(conversationId)}/events`, event); },
+    feedback(conversationId, note) { return API.post(`/secretary/conversations/${encodeURIComponent(conversationId)}/feedback`, { note }); },
+    conversations() { return API.get('/secretary/conversations'); },
+    exportConversations() { return API.get('/secretary/conversations/export'); },
+    deleteConversations(ids) { return API.delete('/secretary/conversations', { ids }); }
   },
 
   categories: {
@@ -169,12 +177,7 @@ const API = {
   },
 
   assets: {
-    secretaryOptions() { return API.get('/assets/secretary-options'); },
-    previewSecretaryAsset(draft) { return API.post('/assets/secretary-preview', draft); },
-    confirmSecretaryAsset(proposalId) { return API.post('/assets/secretary-confirm', { proposalId, confirmed: true }); },
-    discardSecretaryAsset(proposalId) { return API.post('/assets/secretary-discard', { proposalId }); },
     undoSecretaryAsset(id, reason) { return API.post(`/assets/${encodeURIComponent(id)}/secretary-undo`, { reason }); },
-    undoSecretaryAssetFromChat(id, reason) { return API.post(`/assets/${encodeURIComponent(id)}/secretary-chat-undo`, { reason }); },
     list(filters = {}) {
       const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null));
       const serialized = query.toString();

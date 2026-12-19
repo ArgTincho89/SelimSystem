@@ -326,11 +326,9 @@ const AssetsPage = {
   showAssetModal(asset = null, options = {}) {
     const readOnly = Boolean(options.readOnly);
     const editing = Boolean(asset);
-    const assisted = !editing && !readOnly ? options.secretary : null;
-    const nativeAssistedSelect = assisted && window.matchMedia('(max-width: 1100px)').matches;
-    const form = create('div', { style: { maxHeight: '65vh', overflowY: 'auto', paddingRight: '4px' }, dataset: assisted ? { secretaryAssetForm: 'true' } : {} });
-    const typeControl = this.select([['movable', 'Mueble'], ['immovable', 'Inmueble']], assisted ? 'immovable' : asset?.type || 'movable');
-    if (editing || assisted) typeControl.disabled = true;
+    const form = create('div', { style: { maxHeight: '65vh', overflowY: 'auto', paddingRight: '4px' } });
+    const typeControl = this.select([['movable', 'Mueble'], ['immovable', 'Inmueble']], asset?.type || 'movable');
+    if (editing) typeControl.disabled = true;
     form.appendChild(create('div', { className: 'form-group' }, [create('label', { textContent: 'Clasificación' }), typeControl]));
 
     // Titular block (shared by both types)
@@ -370,14 +368,10 @@ const AssetsPage = {
     if (openHolders.length) openHolders.forEach(record => addOwnerRow({ ownerId: record.ownerId, percentage: record.percentage }));
     else addOwnerRow();
     ownersSection.append(ownerRows, ownerHint);
-    if (!assisted) ownersSection.appendChild(create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Agregar titular', style: { marginTop: '8px' }, onClick: () => addOwnerRow() }));
+    ownersSection.appendChild(create('button', { className: 'btn btn-ghost btn-sm', type: 'button', textContent: 'Agregar titular', style: { marginTop: '8px' }, onClick: () => addOwnerRow() }));
     form.appendChild(ownersSection);
 
     const title = this.addField(form, 'Título', { value: asset?.name || '', required: true });
-    if (assisted) {
-      title.maxLength = 160;
-      title.setAttribute('aria-label', 'Título');
-    }
     const kindFields = create('div');
     form.appendChild(kindFields);
     const fields = {};
@@ -400,7 +394,7 @@ const AssetsPage = {
       } else {
         const group = create('div', { className: 'form-group' }, [create('label', { textContent: 'Tipo' })]);
         const addKindValue = '__add-kind__';
-        const kindOptions = () => [['', 'Seleccionar tipo'], ...this.propertyKindOptions(), ...(assisted ? [] : [[addKindValue, 'Agregar tipo…']])];
+        const kindOptions = () => [['', 'Seleccionar tipo'], ...this.propertyKindOptions(), [addKindValue, 'Agregar tipo…']];
         fields.propertyKind = this.select(kindOptions(), same ? asset.propertyKind || '' : '');
         let previousKind = fields.propertyKind.value;
         fields.propertyKind.addEventListener('change', async () => {
@@ -421,18 +415,6 @@ const AssetsPage = {
         });
         group.appendChild(fields.propertyKind);
         kindFields.appendChild(group);
-        if (assisted) {
-          fields.propertyKind.setAttribute('aria-label', 'Tipo de inmueble');
-          if (nativeAssistedSelect) fields.propertyKind.dataset.native = 'true';
-          fields.location = this.addField(kindFields, 'Ubicación (opcional)', {});
-          fields.location.maxLength = 300;
-          fields.location.setAttribute('aria-label', 'Ubicación (opcional)');
-          for (const [key, value] of Object.entries(assisted.details || {})) {
-            const definition = SecretaryAssetFields[key];
-            if (definition) this.addField(kindFields, definition.label, { value: String(value) });
-          }
-          return;
-        }
         fields.characteristics = this.addField(kindFields, 'Características', { value: same ? asset.characteristics || '' : '', multiline: true });
         fields.location = this.addField(kindFields, 'Ubicación', { value: same ? asset.location || '' : '' });
         fields.coveredAreaM2 = this.addField(kindFields, 'Superficie cubierta (m²)', { type: 'number', min: 0, step: '1', value: same ? asset.coveredAreaM2 ?? '' : '' });
@@ -461,13 +443,11 @@ const AssetsPage = {
     };
     typeControl.addEventListener('change', renderKind);
     renderKind();
-    const notes = assisted ? null : this.addField(form, 'Notas', { value: asset?.notes || '', multiline: true });
+    const notes = this.addField(form, 'Notas', { value: asset?.notes || '', multiline: true });
 
     const confirmBox = create('div', { className: 'card', style: { display: 'none', padding: '10px', width: '100%' }, dataset: { saveConfirm: 'true' } });
     const saveButton = create('button', { className: 'btn btn-primary', type: 'button', textContent: editing ? 'Guardar cambios' : 'Crear bien' });
-    const footer = assisted
-      ? create('p', { role: 'status', textContent: 'Secretario virtual está completando los datos del plan confirmado.' })
-      : readOnly
+    const footer = readOnly
       ? create('div', {}, [create('button', { className: 'btn btn-primary', type: 'button', textContent: 'Cerrar', onClick: () => Modal.hide() })])
       : create('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, [
         confirmBox,
@@ -528,35 +508,10 @@ const AssetsPage = {
         this.render();
       } catch (error) { showToast(error.message, 'error'); }
     });
-    if (readOnly || assisted) form.querySelectorAll('input, select, textarea, button').forEach(control => { control.disabled = true; });
+    if (readOnly) form.querySelectorAll('input, select, textarea, button').forEach(control => { control.disabled = true; });
     if (readOnly && asset?.type === 'immovable' && asset.declaration) form.appendChild(create('button', { className: 'btn btn-secondary btn-sm', type: 'button', textContent: 'Ver declaración de alquiler', onClick: () => RentalDeclarationModal.show(this, asset, { readOnly: true }) }));
     const modalTitle = readOnly ? 'Ver bien' : (editing ? 'Editar bien' : 'Nuevo bien');
-    if (assisted) {
-      Modal.push(modalTitle, form, { footer });
-      return form;
-    } else Modal.show(modalTitle, form, { footer });
-  },
-
-  async showSecretaryExecution(input) {
-    const form = this.showAssetModal(null, { secretary: input });
-    const drive = AssistantDrive;
-    const values = [
-      ['Título', input.name], ['Tipo de inmueble', input.propertyKind],
-      ['Titular', input.ownerId], ['Ubicación (opcional)', input.location]
-    ];
-    try {
-      for (const [label, value] of values) {
-        if (!form.isConnected) throw new Error('Se cerró el formulario. No se guardó el inmueble.');
-        const control = drive.field(form, label);
-        drive.set(control, value);
-        if (control.value !== value) throw new Error('Un dato del inmueble cambió. Revisá el plan antes de guardarlo.');
-        if (!drive.reduced()) await drive.sleep(180);
-      }
-    } catch (error) {
-      if (drive.top()?.contains(form)) Modal.hide();
-      throw error;
-    }
-    return form;
+    Modal.show(modalTitle, form, { footer });
   },
 
   legacyLines(asset) {

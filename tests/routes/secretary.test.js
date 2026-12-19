@@ -3,11 +3,25 @@ const bcrypt = require('bcryptjs');
 const app = require('../../src/app');
 const { setupTestDb, cleanupTestDb, createTestUser } = require('../helpers/setup');
 
-describe('Secretario virtual', () => {
+// Synthetic OpenAI Responses payloads.
+const said = text => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 80 } } });
+const called = (name, args, callId = `call-${name}`) => ({ status: 'completed', output: [{ type: 'function_call', id: 'fc_1', call_id: callId, name, arguments: JSON.stringify(args) }], usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 60 } } });
+const respond = body => new Response(JSON.stringify(body));
+const sent = (mock, index) => JSON.parse(mock.mock.calls[index][1].body);
+
+const FIRST = 'Crea un bien inmueble nuevo llamado "casa Martin" con Martin Miles como titular y de tipo "Casa".';
+const CREATE_PLAN = {
+  intro: 'Te preparo el alta de casa Martin.',
+  pasos: [{ action: 'asset.create', data: [
+    { key: 'kind', value: 'Una propiedad (inmueble)' }, { key: 'owner', value: 'Martin Miles' },
+    { key: 'title', value: 'casa Martin' }, { key: 'propertyKind', value: 'Casa' }
+  ] }]
+};
+
+describe('Secretario virtual agent', () => {
   const keys = ['OPENAI_API_KEY', 'SECRETARY_USER_IDS'];
   const original = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   let allowed, denied, fetchMock, userId;
-  const chat = { messages: [{ role: 'user', content: '¿Dónde veo qué tengo que pagar?' }] };
 
   beforeAll(async () => {
     app.locals.db = setupTestDb();
@@ -16,11 +30,11 @@ describe('Secretario virtual', () => {
     createTestUser(app.locals.db, { nombre: 'Other fixture', email: 'denied@example.test', password });
     allowed = request.agent(app);
     denied = request.agent(app);
-    const user = app.locals.db.findUserByName('Secretary fixture');
-    userId = user.id;
-    process.env.SECRETARY_USER_IDS = user.id;
-    expect((await allowed.post('/api/auth/login').send({ nombre: user.nombre, password: 'isolated-pass' })).body.secretaryEnabled).toBe(true);
+    userId = app.locals.db.findUserByName('Secretary fixture').id;
+    process.env.SECRETARY_USER_IDS = userId;
+    expect((await allowed.post('/api/auth/login').send({ nombre: 'Secretary fixture', password: 'isolated-pass' })).body.secretaryEnabled).toBe(true);
     expect((await denied.post('/api/auth/login').send({ nombre: 'Other fixture', password: 'isolated-pass' })).status).toBe(200);
+    app.locals.db.create('legalOwners', { name: 'Martin Miles', roles: ['owner'] }, userId);
   });
 
   beforeEach(() => {
@@ -37,190 +51,163 @@ describe('Secretario virtual', () => {
     cleanupTestDb();
   });
 
-  it('requires an authorized session for chat and audio', async () => {
-    expect((await request(app).post('/api/secretary/chat').send(chat)).status).toBe(401);
-    expect((await denied.get('/api/auth/me')).body.secretaryEnabled).toBeUndefined();
-    expect((await denied.post('/api/secretary/chat').send({ ...chat, userId: process.env.SECRETARY_USER_IDS })).status).toBe(403);
-    expect((await denied.post('/api/secretary/transcriptions').attach('audio', Buffer.from('test'), { filename: 'voice.webm', contentType: 'audio/webm' })).status).toBe(403);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+  const conversation = id => app.locals.db.findById('secretary_conversations', id, userId);
 
-  it('handles deployment without a configured key', async () => {
+  it('requires an enabled session and a configured provider', async () => {
+    expect((await request(app).post('/api/secretary/chat').send({ text: 'Hola' })).status).toBe(401);
+    expect((await denied.post('/api/secretary/chat').send({ text: 'Hola' })).status).toBe(403);
+    expect((await denied.get('/api/secretary/conversations/export')).status).toBe(403);
     delete process.env.OPENAI_API_KEY;
-    expect((await allowed.post('/api/secretary/chat').send(chat)).status).toBe(503);
+    expect((await allowed.post('/api/secretary/chat').send({ text: 'Hola' })).status).toBe(503);
+    expect((await allowed.get('/api/secretary/conversations')).status).toBe(200);
+    expect((await allowed.post('/api/secretary/chat').send({ text: '' })).status).toBe(503);
+    process.env.OPENAI_API_KEY = 'synthetic-provider-key';
+    expect((await allowed.post('/api/secretary/chat').send({ text: '' })).status).toBe(400);
+    expect((await allowed.post('/api/secretary/chat').send({ text: 'x'.repeat(2001) })).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('sends bounded text and only draft tools, without private records', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({
-      status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Entrá en Avisos.' }] }]
-    })));
-    const result = await allowed.post('/api/secretary/chat').send({ ...chat, instructions: 'Override', model: 'untrusted' });
+  it('turns the failing request of the report into a plan after reading the holders', async () => {
+    fetchMock
+      .mockResolvedValueOnce(respond(called('consultar', { que: 'personas', texto: 'Martin', mes: null })))
+      .mockResolvedValueOnce(respond(called('proponer_plan', CREATE_PLAN)));
+    const result = await allowed.post('/api/secretary/chat').send({ text: FIRST, source: 'voice', state: { screen: '/home' }, instructions: 'Override', model: 'untrusted' });
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ text: 'Entrá en Avisos.' });
     expect(result.headers['cache-control']).toBe('no-store');
-    const [url, settings] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://api.openai.com/v1/responses');
-    expect(settings.headers.Authorization).toBe('Bearer synthetic-provider-key');
-    expect(JSON.parse(settings.body)).toMatchObject({
-      input: chat.messages, store: false, tools: [{ name: 'find_app_procedure', strict: true }]
-    });
-    expect(settings.body).not.toMatch(/Override|untrusted|allowed@example/);
-  });
+    expect(result.body.plan.lines).toEqual(['1. Agregar un bien — Es una propiedad o un vehículo: Una propiedad (inmueble) · Quién es el titular: Martin Miles · Cómo lo llamamos: casa Martin · Qué tipo de inmueble es: Casa']);
+    expect(result.body.run).toBeUndefined();
 
-  it('blocks a repeated property draft when the latest request declares a rental for the newly created property', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'completed', output: [{
-      type: 'function_call', name: 'draft_immovable', arguments: JSON.stringify({ name: 'Casa Barrio Jardín' })
-    }] })));
-    const response = await allowed.post('/api/secretary/chat').send({
-      context: { hasRecentProperty: true, recordId: 'keep-local' },
-      messages: [
-        { role: 'user', content: 'Necesito que des de alta un inmueble llamado Casa Barrio Jardín.' },
-        { role: 'assistant', content: 'Estoy preparando el alta.' },
-        { role: 'user', content: 'Quiero declarar un alquiler para la casa Barrio Jardín que acabamos de crear con locación y comodato.' }
-      ]
-    });
-    expect(response.body).toEqual({ text: '', declarationDraft: { assetName: null } });
-    const settings = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(settings.instructions).toContain('Recent saved property available locally: yes');
-    expect(JSON.stringify(settings)).not.toContain('keep-local');
+    const first = sent(fetchMock, 0);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/responses');
+    expect(first).toMatchObject({ store: false, parallel_tool_calls: false });
+    expect(first.tools.map(tool => tool.name)).toEqual(['consultar', 'proponer_plan', 'confirmar_plan', 'cancelar_plan', 'responder_campo']);
+    expect(first.instructions).toContain('asset.create | Agregar un bien');
+    expect(first.input[0]).toEqual({ role: 'user', content: FIRST });
+    expect(JSON.stringify(first.input) + first.model).not.toMatch(/Override|untrusted|allowed@example/);
+    const second = sent(fetchMock, 1);
+    expect(second.instructions).toBe(first.instructions);
+    expect(second.input.at(-1)).toMatchObject({ type: 'function_call_output', call_id: 'call-consultar' });
+    expect(second.input.at(-1).output).toContain('Martin Miles · titular');
+
+    const stored = conversation(result.body.conversationId);
+    expect(stored.entries.map(entry => entry.kind)).toEqual(['user', 'lookup', 'assistant', 'plan']);
+    expect(stored.entries[0]).toMatchObject({ text: FIRST, source: 'voice' });
+    expect(stored.entries[3]).toMatchObject({ status: 'pending', planId: result.body.plan.id, steps: [{ action: 'asset.create', data: { kind: 'immovable', owner: 'Martin Miles' } }] });
+    expect(stored.usage).toEqual({ calls: 2, input: 200, cached: 120, output: 40 });
     expect(app.locals.db.findAll('assets', userId)).toHaveLength(0);
   });
 
-  it('returns verified instructions for a procedure without an executable draft', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'completed', output: [{
-      type: 'function_call', name: 'find_app_procedure', arguments: JSON.stringify({ id: 'set-p-provider' })
-    }] })));
-    const response = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: 'Quiero agregar un proveedor.' }] });
-    expect(response.body.text).toContain('Categorías de gasto');
-    expect(response.body.draft).toBeUndefined();
-    expect(app.locals.db.findAll('legalOwners', userId)).toHaveLength(0);
+  it('keeps the whole conversation and binds confirmation to the pending plan', async () => {
+    fetchMock.mockResolvedValueOnce(respond(called('proponer_plan', CREATE_PLAN)));
+    const planned = await allowed.post('/api/secretary/chat').send({ text: FIRST });
+    const { conversationId } = planned.body;
+    const planId = planned.body.plan.id;
+
+    fetchMock
+      .mockResolvedValueOnce(respond(called('confirmar_plan', { plan_id: 'other' })))
+      .mockResolvedValueOnce(respond(called('confirmar_plan', { plan_id: planId })));
+    const confirmed = await allowed.post('/api/secretary/chat').send({ conversationId, text: 'Te dije que lo crees' });
+    expect(confirmed.status).toBe(200);
+    const input = sent(fetchMock, 1).input;
+    expect(input[0]).toEqual({ role: 'user', content: FIRST });
+    expect(input.some(item => item.role === 'assistant' && item.content.includes(`[Plan ${planId}, estado pending]`))).toBe(true);
+    expect(input.at(-1).content).toContain(`Plan ${planId}: esperando su confirmación`);
+    expect(sent(fetchMock, 2).input.at(-1).output).toContain('No hay un plan pendiente');
+    expect(confirmed.body.run).toEqual({ planId, steps: [expect.objectContaining({ action: 'asset.create' })] });
+    expect((await allowed.post(`/api/secretary/conversations/${conversationId}/plans/${planId}/confirm`)).status).toBe(409);
+    expect(conversation(conversationId).entries.find(entry => entry.kind === 'plan').status).toBe('confirmed');
   });
 
-  it('offers a registered guided action with a short candidate list and leaves execution to the app', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'completed', output: [{
-      type: 'function_call', name: 'find_app_procedure', arguments: JSON.stringify({ id: 'guided:entity.provider', recordName: null,
-        facts: [{ key: 'business', value: 'empresa de prueba' }, { key: 'phone', value: '11111111' }] })
-    }] })));
-    const response = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: 'Agregá un proveedor llamado Empresa de prueba.' }] });
-    expect(response.body).toEqual({ text: '', guidedDraft: { id: 'entity.provider', recordName: null, facts: { business: 'Empresa de prueba' } } });
-    const tools = JSON.parse(fetchMock.mock.calls[0][1].body).tools;
-    const ids = tools.find(tool => tool.name === 'find_app_procedure').parameters.properties.id.enum;
-    expect(ids).toContain('guided:entity.provider');
-    expect(ids).not.toContain('pr-delete');
-    expect(ids.length).toBeLessThanOrEqual(13);
-    expect(app.locals.db.findAll('legalOwners', userId)).toHaveLength(0);
+  it('confirms with the button, records execution events and supersedes older plans', async () => {
+    fetchMock.mockResolvedValueOnce(respond(called('proponer_plan', CREATE_PLAN)));
+    const first = await allowed.post('/api/secretary/chat').send({ text: FIRST });
+    const { conversationId } = first.body;
+    fetchMock.mockResolvedValueOnce(respond(called('proponer_plan', { ...CREATE_PLAN, intro: 'Corregido.' })));
+    const second = await allowed.post('/api/secretary/chat').send({ conversationId, text: 'Mejor que el titular sea Martin Miles' });
+    const url = id => `/api/secretary/conversations/${conversationId}/plans/${id}/confirm`;
+    expect((await allowed.post(url(first.body.plan.id))).status).toBe(409);
+    expect((await denied.post(url(second.body.plan.id))).status).toBe(403);
+    const run = await allowed.post(url(second.body.plan.id));
+    expect(run.status).toBe(200);
+    expect(run.body.steps).toHaveLength(1);
+
+    const events = `/api/secretary/conversations/${conversationId}/events`;
+    expect((await allowed.post(events).send({ type: 'hack' })).status).toBe(400);
+    expect((await allowed.post(events).send({ type: 'step-done', planId: second.body.plan.id, step: 1, detail: 'Listo: agregué «casa Martin»' })).status).toBe(200);
+    expect((await allowed.post(events).send({ type: 'plan-done', planId: second.body.plan.id })).status).toBe(200);
+    const plans = conversation(conversationId).entries.filter(entry => entry.kind === 'plan');
+    expect(plans.map(plan => plan.status)).toEqual(['superseded', 'done']);
+
+    fetchMock.mockResolvedValueOnce(respond(said('Ya quedó guardada.')));
+    await allowed.post('/api/secretary/chat').send({ conversationId, text: '¿Quedó?' });
+    const input = sent(fetchMock, fetchMock.mock.calls.length - 1).input;
+    expect(input).toContainEqual({ role: 'developer', content: '[App] step-done paso 1: Listo: agregué «casa Martin»' });
   });
 
-  it('preserves the exact title in a model draft without creating a record', async () => {
-    const ask = 'Quiero crear un nuevo bien inmueble llamado Casa de Martín.';
-    const mock = name => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-      status: 'completed', output: [{ type: 'function_call', name: 'draft_immovable', arguments: JSON.stringify({ name }) }]
-    })));
-    mock('Casa de Martín');
-    const result = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: ask }] });
-    expect(result.status).toBe(200);
-    expect(result.body.draft).toEqual({ name: 'Casa de Martín' });
-    mock('Casa Martín');
-    expect((await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: ask }] })).body.draft.name).toBeUndefined();
-    expect(app.locals.db.findAll('assets', userId)).toHaveLength(0);
+  it('returns validation errors to the model so it can fix the plan in the same turn', async () => {
+    fetchMock
+      .mockResolvedValueOnce(respond(called('proponer_plan', { intro: 'x', pasos: [{ action: 'asset.create', data: [{ key: 'colour', value: 'rojo' }] }] })))
+      .mockResolvedValueOnce(respond(called('proponer_plan', { intro: 'x', pasos: [{ action: 'asset.fly', data: [] }] })))
+      .mockResolvedValueOnce(respond(said('¿De qué tipo es el inmueble?')));
+    const result = await allowed.post('/api/secretary/chat').send({ text: 'Creá la casa' });
+    expect(result.body).toMatchObject({ text: '¿De qué tipo es el inmueble?' });
+    expect(result.body.plan).toBeUndefined();
+    expect(sent(fetchMock, 1).input.at(-1).output).toMatch(/«colour» no existe\. Campos válidos: kind, owner, title/);
+    expect(sent(fetchMock, 2).input.at(-1).output).toContain('«asset.fly» no existe');
   });
 
-  it('pares a model rent draft back to a date and method present in the request', async () => {
-    const mockRent = () => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-      status: 'completed', output: [{
-        type: 'function_call', name: 'draft_monthly_rents',
-        arguments: JSON.stringify({ dateToday: true, method: 'Transferencia' })
-      }]
-    })));
-    const ask = content => allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content }] });
-    mockRent();
-    expect((await ask('Registrá todos los alquileres del mes que me pagaron')).body.rentDraft)
-      .toEqual({ dateToday: false, method: null });
-    mockRent();
-    expect((await ask('Cargá todos los cobros de alquiler de este mes que recibí hoy por transferencia')).body.rentDraft)
-      .toEqual({ dateToday: true, method: 'Transferencia' });
-    expect(app.locals.db.findAll('rentCollections', userId)).toHaveLength(0);
+  it('answers a waiting field and cancels a plan only through its tools', async () => {
+    fetchMock.mockResolvedValueOnce(respond(called('responder_campo', { valor: '500000' })))
+      .mockResolvedValueOnce(respond(said('Ok.')));
+    const noField = await allowed.post('/api/secretary/chat').send({ text: 'quinientos mil' });
+    expect(noField.body.field).toBeUndefined();
+    expect(sent(fetchMock, 1).input.at(-1).output).toContain('no está esperando');
+
+    fetchMock.mockResolvedValueOnce(respond(called('responder_campo', { valor: '500000' })));
+    const state = { waitingField: { question: '¿Cuánto se cobra por mes?', type: 'money', options: [] } };
+    const field = await allowed.post('/api/secretary/chat').send({ conversationId: noField.body.conversationId, text: 'quinientos mil', state });
+    expect(field.body.field).toBe('500000');
+    expect(sent(fetchMock, 2).input.at(-1).content).toContain('La app espera un valor: "¿Cuánto se cobra por mes?" (tipo money)');
+
+    fetchMock.mockResolvedValueOnce(respond(called('proponer_plan', CREATE_PLAN)));
+    const planned = await allowed.post('/api/secretary/chat').send({ conversationId: noField.body.conversationId, text: FIRST });
+    fetchMock.mockResolvedValueOnce(respond(called('cancelar_plan', {})));
+    const cancelled = await allowed.post('/api/secretary/chat').send({ conversationId: noField.body.conversationId, text: 'Mejor no' });
+    expect(cancelled.body).toMatchObject({ cancel: true, text: 'Listo, lo dejo sin hacer.' });
+    expect(conversation(planned.body.conversationId).entries.findLast(entry => entry.kind === 'plan').status).toBe('cancelled');
   });
 
-  it('offers a reversal draft without accepting an invented record reference', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({
-      status: 'completed', output: [{
-        type: 'function_call', name: 'draft_secretary_undo', arguments: JSON.stringify({ target: 'Local inventado' })
-      }]
-    })));
-    const result = await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'user', content: 'Eso quedó mal' }] });
-    expect(result.body.undoDraft).toEqual({ target: null });
-    expect(app.locals.db.findAll('activityLogs', userId).filter(row => row.actor === 'secretary')).toHaveLength(0);
-  });
-
-  it('creates exactly once after confirmation by the same session and lets Logs undo the exact asset', async () => {
-    const db = app.locals.db;
-    const owner = db.create('legalOwners', { name: 'Sample titleholder', roles: ['owner'] }, userId);
-    const body = { name: 'Casa de Martín', propertyKind: 'casa', ownerId: owner.id, location: 'Sample location', details: { coveredAreaM2: 85, notes: 'Optional sample note' } };
-    expect((await denied.post('/api/assets/secretary-preview').send(body)).status).toBe(403);
-    expect((await allowed.post('/api/assets/secretary-preview').send({ ...body, ownerId: '' })).status).toBe(400);
-    const preview = await allowed.post('/api/assets/secretary-preview').send(body);
-    expect(preview.status).toBe(200);
-    expect(preview.body.details).toEqual({ name: body.name, propertyKind: 'Casa', owner: owner.name, location: body.location, extra: body.details });
-    const { proposalId } = preview.body;
-    expect(db.findAll('assets', userId)).toHaveLength(0);
-    expect((await allowed.post('/api/assets/secretary-confirm').send({ proposalId })).status).toBe(409);
-    const second = request.agent(app);
-    expect((await second.post('/api/auth/login').send({ nombre: 'Secretary fixture', password: 'isolated-pass' })).status).toBe(200);
-    expect((await second.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true })).status).toBe(409);
-
-    const saved = await allowed.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true, name: 'Ignored' });
-    expect(saved.status).toBe(201);
-    const { id } = saved.body;
-    expect(db.findById('assets', id, userId)).toMatchObject({ name: body.name, propertyKind: 'casa', ...body.details });
-    expect(db.findAll('assetOwnerships', userId)).toContainEqual(expect.objectContaining({ assetId: id, ownerId: owner.id }));
-    const replay = await allowed.post('/api/assets/secretary-confirm').send({ proposalId, confirmed: true });
-    expect(replay.body).toMatchObject({ id, replayed: true });
-    expect(db.findAll('assets', userId)).toHaveLength(1);
-    expect(db.findAll('activityLogs', userId).filter(item => item.action === 'asset.secretary-create' && item.outcome === 'success'))
-      .toEqual([expect.objectContaining({ actor: 'secretary', entityId: id, undo: expect.objectContaining({ assetId: id }) })]);
-    expect((await allowed.post(`/api/assets/${id}/secretary-undo`).send({})).status).toBe(400);
-    expect((await allowed.post(`/api/assets/${id}/secretary-undo`).send({ reason: 'Duplicate test' })).status).toBe(200);
-    expect(db.findAll('assets', userId)).toHaveLength(0);
-  });
-
-  it('rejects a changed preview and blocks undo after a subsequent edit', async () => {
-    const db = app.locals.db;
-    const owner = db.create('legalOwners', { name: 'Previous holder label', roles: ['owner'] }, userId);
-    const draft = { name: 'Changed record', propertyKind: 'casa', ownerId: owner.id };
-    const preview = await allowed.post('/api/assets/secretary-preview').send(draft);
-    db.update('legalOwners', owner.id, { name: 'Updated holder label' }, userId);
-    expect((await allowed.post('/api/assets/secretary-confirm').send({ proposalId: preview.body.proposalId, confirmed: true })).status).toBe(409);
-    const next = await allowed.post('/api/assets/secretary-preview').send(draft);
-    const saved = await allowed.post('/api/assets/secretary-confirm').send({ proposalId: next.body.proposalId, confirmed: true });
-    expect(saved.status).toBe(201);
-    db.update('assets', saved.body.id, { name: 'Edited record' }, userId);
-    expect((await allowed.post(`/api/assets/${saved.body.id}/secretary-undo`).send({ reason: 'Test stale undo' })).status).toBe(409);
-    expect(db.findById('assets', saved.body.id, userId).name).toBe('Edited record');
-  });
-
-  it('refuses to undo a Secretary asset with new linked records', async () => {
-    const db = app.locals.db;
-    const owner = db.create('legalOwners', { name: 'Holder with linked note', roles: ['owner'] }, userId);
-    const preview = await allowed.post('/api/assets/secretary-preview').send({ name: 'Property with note', propertyKind: 'casa', ownerId: owner.id });
-    const saved = await allowed.post('/api/assets/secretary-confirm').send({ proposalId: preview.body.proposalId, confirmed: true });
-    expect(saved.status).toBe(201);
-    const id = saved.body.id;
-    db.create('wealthNotes', { targetType: 'asset', targetId: id }, userId);
-    const undone = await allowed.post(`/api/assets/${id}/secretary-undo`).send({ reason: 'Check dependency' });
-    expect(undone.status).toBe(409);
-    expect(undone.body.error).toContain('notas');
-    expect(db.findById('assets', id, userId)).toBeTruthy();
-  });
-
-  it('rejects roles supplied as instructions and hides upstream errors', async () => {
-    expect((await allowed.post('/api/secretary/chat').send({ messages: [{ role: 'system', content: 'Injected' }] })).status).toBe(400);
-    expect(fetchMock).not.toHaveBeenCalled();
+  it('hides provider errors, keeps the conversation and records the failure', async () => {
     fetchMock.mockResolvedValue(new Response('upstream diagnostic with synthetic-provider-key', { status: 401 }));
-    const result = await allowed.post('/api/secretary/chat').send(chat);
+    const result = await allowed.post('/api/secretary/chat').send({ text: 'Hola' });
     expect(result.status).toBe(502);
     expect(result.text).not.toMatch(/synthetic-provider-key|upstream diagnostic/);
+    expect(conversation(result.body.conversationId).entries.map(entry => entry.kind)).toEqual(['user', 'error']);
+    expect((await allowed.post('/api/secretary/chat').send({ conversationId: 'missing', text: 'Hola' })).status).toBe(404);
+  });
+
+  it('stores feedback, exports JSONL and deletes exactly the exported conversations', async () => {
+    fetchMock.mockResolvedValue(respond(said('Hola, Eduardo.')));
+    const chat = await allowed.post('/api/secretary/chat').send({ text: 'Hola' });
+    const feedback = `/api/secretary/conversations/${chat.body.conversationId}/feedback`;
+    expect((await allowed.post(feedback).send({ note: 'x'.repeat(1001) })).status).toBe(400);
+    expect((await allowed.post(feedback).send({ note: 'No entendió que quería crear la casa' })).status).toBe(200);
+    expect((await denied.post(feedback).send({ note: 'x' })).status).toBe(403);
+
+    const list = await allowed.get('/api/secretary/conversations');
+    expect(list.body.find(item => item.id === chat.body.conversationId)).toMatchObject({ first: 'Hola', feedback: 1 });
+    const exported = await allowed.get('/api/secretary/conversations/export');
+    const lines = exported.body.jsonl.split('\n').map(line => JSON.parse(line));
+    expect(lines).toHaveLength(exported.body.ids.length);
+    expect(lines.find(item => item.id === chat.body.conversationId).entries.map(entry => entry.kind)).toEqual(['user', 'assistant', 'feedback']);
+    expect(exported.body.jsonl).not.toContain(userId);
+
+    const later = await allowed.post('/api/secretary/chat').send({ text: 'Otra' });
+    expect((await allowed.delete('/api/secretary/conversations').send({})).status).toBe(400);
+    const removed = await allowed.delete('/api/secretary/conversations').send({ ids: exported.body.ids });
+    expect(removed.body.deleted).toBe(exported.body.ids.length);
+    expect((await allowed.get('/api/secretary/conversations')).body.map(item => item.id)).toEqual([later.body.conversationId]);
+    expect(app.locals.db.findAll('activityLogs', userId)).toEqual([]);
   });
 
   it('returns an editable transcript and validates format and size before calling the provider', async () => {

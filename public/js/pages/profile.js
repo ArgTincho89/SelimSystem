@@ -153,6 +153,17 @@ const ProfilePage = {
     on(logsBtn, 'click', () => Router.navigate('/logs'));
     actionList.appendChild(logsBtn);
 
+    if (user.secretaryEnabled === true) {
+      const archiveBtn = create('button', {
+        className: 'btn btn-ghost btn-full',
+        textContent: 'Conversaciones del Secretario',
+        id: 'profile-secretary-archive',
+        style: { marginBottom: '12px' }
+      });
+      on(archiveBtn, 'click', () => this.showSecretaryArchive());
+      actionList.appendChild(archiveBtn);
+    }
+
     const accountActionsBtn = create('button', {
       className: 'btn btn-ghost btn-full',
       textContent: 'Acciones de cuenta',
@@ -177,6 +188,56 @@ const ProfilePage = {
       }
     });
     actionList.appendChild(logoutBtn);
+  },
+
+  // Archive of Secretary conversations: export as JSONL, then delete exactly the exported ones from the server.
+  async showSecretaryArchive() {
+    let list;
+    try { list = await API.secretary.conversations(); } catch (err) { return showToast(err.message, 'error'); }
+    const body = create('div', { id: 'secretary-archive' });
+    const status = create('p', { role: 'status', textContent: list.length
+      ? `Hay ${list.length} conversación${list.length === 1 ? '' : 'es'} guardada${list.length === 1 ? '' : 's'}.`
+      : 'No hay conversaciones guardadas.' });
+    body.appendChild(status);
+    const items = create('ul', { className: 'secretary-archive-list' });
+    list.slice(0, 50).forEach(item => items.appendChild(create('li', {
+      textContent: `${formatDate(item.startedAt.slice(0, 10))} · ${item.first || '(sin mensajes)'}${item.feedback ? ` · ${item.feedback} nota${item.feedback === 1 ? '' : 's'}` : ''}`
+    })));
+    body.appendChild(items);
+
+    let exported = null;
+    const exportBtn = create('button', { className: 'btn btn-primary', textContent: 'Exportar', disabled: !list.length });
+    const deleteBtn = create('button', { className: 'btn btn-danger', textContent: 'Borrar las exportadas', disabled: true });
+    on(exportBtn, 'click', async () => {
+      try {
+        exported = await API.secretary.exportConversations();
+        const url = URL.createObjectURL(new Blob([exported.jsonl + '\n'], { type: 'application/x-ndjson' }));
+        const link = create('a', { href: url, download: `secretario-${exported.exportedAt.slice(0, 10)}.jsonl` });
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        deleteBtn.disabled = !exported.ids.length;
+        status.textContent = `Exportadas ${exported.ids.length}. Revisá el archivo antes de borrarlas del servidor.`;
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    on(deleteBtn, 'click', async () => {
+      const ok = await ConfirmDialog.confirmDelete({
+        title: 'Borrar conversaciones',
+        message: `Se borran del servidor las ${exported.ids.length} conversaciones exportadas. No se puede deshacer.`
+      });
+      if (!ok) return;
+      try {
+        const { deleted } = await API.secretary.deleteConversations(exported.ids);
+        Modal.hide();
+        showToast(`Borradas ${deleted} conversaciones`);
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    const footer = create('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, [
+      create('button', { className: 'btn btn-ghost', textContent: 'Cerrar', onClick: () => Modal.hide() }),
+      exportBtn, deleteBtn
+    ]);
+    Modal.show('Conversaciones del Secretario', body, { footer });
   },
 
   showAccountActionsModal() {

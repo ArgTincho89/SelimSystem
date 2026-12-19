@@ -62,8 +62,15 @@ const AssistantRunner = (() => {
       try {
         await work();
       } catch (error) {
-        emit({ type: 'error', text: error && error.message ? error.message : 'Algo no funcionó.' });
-        reprompt();
+        const text = error && error.message ? error.message : 'Algo no funcionó.';
+        emit({ type: 'error', text });
+        // A Secretary plan never waits on a broken case: it is closed and reported as failed.
+        if (ui.planMode && st.ctx) {
+          const flowId = st.ctx.flow.id;
+          await cancelFlow(false).catch(() => null);
+          st.current = null;
+          ui.onFlowEnd?.({ status: 'failed', flowId, reason: text });
+        } else reprompt();
       } finally {
         st.running = false;
         ui.busy(false);
@@ -124,18 +131,54 @@ const AssistantRunner = (() => {
       await advance();
     }
 
-    // Uses the data a case was started with (for example, the alert the person picked), if it is still valid.
+    // An option given by its value or by its visible label (the Secretary plans with names). One match only.
+    function findOption(options, wanted) {
+      const exact = options.find(item => item.value === wanted);
+      if (exact) return exact;
+      const needle = F.normalize(wanted);
+      const hits = needle ? options.filter(item => F.normalize(item.label) === needle || F.normalize(item.value) === needle) : [];
+      return hits.length === 1 ? hits[0] : null;
+    }
+
+    // Turns a preset into the value the step expects, validated like a typed answer. Null when it does not fit.
+    function presetValue(step, options, value) {
+      if (step.type === 'choose') {
+        const option = findOption(options, value);
+        return option ? { value: option.value, label: option.label } : null;
+      }
+      if (step.type === 'multi') {
+        const wanted = Array.isArray(value) ? value : String(value).split(/\s*;\s*/).filter(Boolean);
+        if (!options.length) return wanted.length ? { value: wanted, label: wanted.join(', ') } : null;
+        const picked = wanted.map(item => findOption(options, item));
+        return wanted.length && picked.every(Boolean) ? { value: picked.map(item => item.value), label: picked.map(item => item.label).join(', ') } : null;
+      }
+      const option = options.find(item => item.value === value);
+      let parsed = value;
+      if (typeof value === 'string' && step.type === 'money') parsed = parseMoney(value);
+      if (typeof value === 'string' && step.type === 'date') parsed = parseDate(value);
+      if (typeof value === 'string' && step.type === 'number') parsed = Number(value.replace(',', '.'));
+      if (validate(step, parsed)) return null;
+      return { value: parsed, label: option ? option.label : formatValue(step, parsed) };
+    }
+
+    // Uses the data a case was started with (the alert the person picked, or the values of a confirmed Secretary
+    // plan), if it is still valid. A value that does not fit is not guessed: the step is asked, with a hint.
     async function applyPresets(ctx, quiet) {
       for (;;) {
         const step = nextStep(ctx);
         if (!step || !(step.key in ctx.preset)) return;
-        const value = ctx.preset[step.key];
+        const raw = ctx.preset[step.key];
         delete ctx.preset[step.key];
-        const options = step.options ? await step.options(ctx) : [];
-        const option = options.find(item => item.value === value);
-        if (value == null || (step.type === 'choose' && !option)) continue;
+        if (raw == null) continue;
+        const options = step.options ? (await step.options(ctx)) || [] : [];
+        const fit = presetValue(step, options, raw);
+        if (!fit) {
+          ctx.unmatched = { ...(ctx.unmatched || {}), [step.key]: Array.isArray(raw) ? raw.join(', ') : String(raw) };
+          continue;
+        }
+        const value = fit.value;
         ctx.a[step.key] = value;
-        ctx.labels[step.key] = step.label ? step.label(value, ctx) : (option ? option.label : String(value));
+        ctx.labels[step.key] = step.label ? step.label(value, ctx) : fit.label;
         ctx.questions[step.key] = resolve(step.ask, ctx);
         ctx.presetKeys = [...(ctx.presetKeys || []), step.key];
         await step.apply(ctx, value);
@@ -164,10 +207,12 @@ const AssistantRunner = (() => {
         return;
       }
       const options = raw.map((option, index) => ({ ...option, key: String(index + 1) }));
+      const missed = ctx.unmatched && ctx.unmatched[step.key];
       if (step.optional) options.push({ key: String(options.length + 1), value: null, label: step.skipLabel || 'Dejar vacío', skip: true });
       st.current = { kind: 'step', step, options };
       emit({
         type: 'ask', stepKey: step.key, text: question, why: resolve(step.why, ctx), options, multi: step.type === 'multi',
+        hint: missed ? `No pude usar «${missed}» para este dato.` : undefined,
         input: choice ? null : step.type, progress: progress(ctx), flowTitle: ctx.flow.title
       });
     }
@@ -179,6 +224,7 @@ const AssistantRunner = (() => {
         ui.onRead?.(ctx.a, ctx.labels);
         emit({ type: 'done', text: flow.success(ctx) });
         st.ctx = null;
+        if (ui.planMode) { st.current = null; ui.onFlowEnd?.({ status: 'shown', flowId: flow.id, text: flow.success(ctx) }); return; }
         showMenu(F.MENUS[flow.group] ? flow.group : 'root', '¿Algo más?');
         return;
       }
@@ -190,6 +236,9 @@ const AssistantRunner = (() => {
         showMenu('root', '¿Algo más?');
         return;
       }
+      // A confirmed Secretary plan already showed these exact values: it saves without asking again, unless the
+      // person had to answer something live during this case.
+      if (ui.planMode && !ctx.live) return commit();
       showSummary();
     }
 
@@ -236,6 +285,11 @@ const AssistantRunner = (() => {
       if (!saved.length || (stillOpen && !saved.length) || (failed && !saved.length)) {
         const reason = (failed && failed.error && failed.error.message) || dialogs.captured.join(' ') || D.errorText(result.dialog) || (thrown && thrown.message) || 'La app no guardó los datos.';
         emit({ type: 'error', text: `${flow.failLabel || 'No se pudo guardar'}: ${reason}` });
+        if (ui.planMode) {
+          await cancelFlow(false);
+          ui.onFlowEnd?.({ status: 'failed', flowId: flow.id, reason });
+          return;
+        }
         showSummary('Podés corregir el dato con «Deshacer última acción» o intentar de nuevo.');
         return;
       }
@@ -247,10 +301,15 @@ const AssistantRunner = (() => {
       D.clearFocus();
       const tail = final
         ? (flow.finalNote || 'Esta acción no se puede deshacer automáticamente.')
-        : 'Si fue un error, tocá «Deshacer última acción» y lo deshago.';
+        : ui.planMode ? '' : 'Si fue un error, tocá «Deshacer última acción» y lo deshago.';
       emit({ type: 'done', text: `${flow.success(ctx, saved)} ${tail}`, saved: true });
       if (failed) emit({ type: 'error', text: `Ojo: una parte no se guardó (${failed.error.message}).` });
       st.ctx = null;
+      if (ui.planMode) {
+        st.current = null;
+        ui.onFlowEnd?.({ status: 'saved', flowId: flow.id, text: flow.success(ctx, saved), partial: failed ? failed.error.message : null });
+        return;
+      }
       showMenu(F.MENUS[flow.group] ? flow.group : 'root', '¿Algo más?');
     }
 
@@ -278,6 +337,7 @@ const AssistantRunner = (() => {
       await D.go(entry.prevRoute || '/home').catch(() => null);
       if (showMenuAfter) {
         say('Cancelé lo que estábamos haciendo. No se guardó nada.');
+        if (ui.planMode) { st.current = null; ui.onFlowEnd?.({ status: 'cancelled', flowId: entry.id }); return; }
         showMenu(entry.prevMenu || 'root');
       }
     }
@@ -334,6 +394,7 @@ const AssistantRunner = (() => {
       const { step } = st.current;
       const shown = step.label ? step.label(value, ctx) : (step.type === 'money' && value !== null ? formatValue(step, value) : label);
       st.entries.push({ kind: 'answer', key: step.key, value, label: shown });
+      ctx.live = true;
       ctx.a[step.key] = value;
       ctx.labels[step.key] = shown;
       ui.busy(true, 'Lo completo en la pantalla…');
@@ -405,6 +466,12 @@ const AssistantRunner = (() => {
       ui.onUndo?.(last.receipt);
       emit({ type: 'done', text: `Listo: deshice «${last.label}».`, undone: true });
       await D.refresh();
+      if (ui.planMode) {
+        if (lastFlowIndex() >= 0) await cancelFlow(false);
+        st.current = null;
+        ui.onUndone?.({ flowId: last.id, label: last.label });
+        return;
+      }
       if (await rebuild()) {
         await applyPresets(st.ctx, true);
         const step = nextStep(st.ctx);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'selimsystem-v72';
+const CACHE_NAME = 'selimsystem-v73';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -59,11 +59,7 @@ const STATIC_ASSETS = [
   '/js/assistant/assistantRunner.js',
   '/js/components/helpAssistant.js',
   '/js/components/secretaryChat.js',
-  '/js/components/secretaryAssetFlow.js',
-  '/js/components/secretaryAssetFields.js',
-  '/js/components/secretaryRentFlow.js',
-  '/js/components/secretaryDeclarationFlow.js',
-  '/js/components/secretaryGuidedFlow.js',
+  '/js/components/secretaryExecutor.js',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
